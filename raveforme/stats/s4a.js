@@ -45,8 +45,10 @@
         el.innerHTML = `<p class="empty-state">The track is not linked yet. It is added after the release, when its Spotify ID is known.</p><p class="panel-foot">${status}</p>`;
         return;
       }
-      const ids = tracks.map((t) => t.track_id).join(',');
-      const days = await api(`s4a_daily?track_id=in.(${ids})&select=day,streams,listeners,saves,playlist_adds&order=day.desc&limit=400`);
+      // Po jednym zapytaniu na utwor: worker /api/sb odrzuca nawiasy, wiec bez track_id=in.(...)
+      const perTrack = await Promise.all(tracks.map((t) =>
+        api(`s4a_daily?track_id=eq.${encodeURIComponent(t.track_id)}&select=day,streams,listeners,saves,playlist_adds&order=day.desc&limit=400`)));
+      const days = perTrack.flat();
       const byDay = {};
       (days || []).forEach((d) => {
         const r = byDay[d.day] || (byDay[d.day] = { day: d.day, streams: 0, listeners: 0, saves: 0, playlist_adds: 0 });
