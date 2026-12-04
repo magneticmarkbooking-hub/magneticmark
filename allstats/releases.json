@@ -1,5 +1,13 @@
 [
   {
+    "title": "Fade The World Away",
+    "slug": "fadetheworldaway",
+    "cover": "../fadetheworldaway/cover.jpg",
+    "date": "2026-12",
+    "release_date": "2026-12-28",
+    "platform": "Spotify"
+  },
+  {
     "title": "Share Your Happiness",
     "slug": "shareyourhappiness",
     "cover": "../shareyourhappiness/cover.jpg",

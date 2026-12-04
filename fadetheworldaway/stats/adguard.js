@@ -47,6 +47,18 @@
     });
   }
 
+  function guardBarHtml() {
+    const updated = state.rows.reduce((m, r) => (r.updated_at > m ? r.updated_at : m), '');
+    const stale = !updated || Date.now() - Date.parse(updated) > 15 * 60 * 1000;
+    const err = state.lastError;
+    const status = !state.ruleEnabled ? 'OFF: nothing gets paused automatically'
+      : !updated ? 'ON, waiting for the first data from Meta'
+      : stale ? 'ON, but no update for over 15 minutes' : 'ON';
+    return `<div class="ag-guardbar${state.ruleEnabled ? '' : ' ag-off'}${stale ? ' ag-stale' : ''}">
+      <label class="ag-switch" title="Turn the automatic pausing on or off"><input type="checkbox" id="agRuleSwitch" ${state.ruleEnabled ? 'checked' : ''}><span></span></label>
+      <span><b>Guard ${esc(status)}</b> · last run ${esc(hhmm(updated) || '—')}${err ? ` · last error ${esc(hhmm(err.created_at))}: ${esc(err.reason)}` : ''}</span></div>`;
+  }
+
   function summaryHtml() {
     const count = (g) => state.rows.filter((r) => r.guard === g).length;
     const active = state.rows.filter((r) => r.status === 'ACTIVE').length;
@@ -55,14 +67,7 @@
     const updated = state.rows.reduce((m, r) => (r.updated_at > m ? r.updated_at : m), '');
     const c = state.campaign;
     const day1 = c ? `Day 1 rule: ${esc(c.day1)} from ${esc(String(c.start_time).slice(0, 5))}, pause at ${usd(c.threshold_usd)} with no button click.` : '';
-    const stale = updated && Date.now() - Date.parse(updated) > 15 * 60 * 1000;
-    const err = state.lastError;
-    const status = !state.ruleEnabled ? 'OFF: nothing gets paused automatically'
-      : stale ? 'ON, but no update for over 15 minutes' : 'ON';
-    const bar = `<div class="ag-guardbar${state.ruleEnabled ? '' : ' ag-off'}${stale ? ' ag-stale' : ''}">
-      <label class="ag-switch" title="Turn the automatic pausing on or off"><input type="checkbox" id="agRuleSwitch" ${state.ruleEnabled ? 'checked' : ''}><span></span></label>
-      <span><b>Guard ${esc(status)}</b> · last run ${esc(hhmm(updated) || '—')}${err ? ` · last error ${esc(hhmm(err.created_at))}: ${esc(err.reason)}` : ''}</span></div>`;
-    return bar + `<div class="ag-summary">
+    return `<div class="ag-summary">
       <span class="ag-chip">On <b>${active}</b>/${state.rows.length}</span>
       <span class="ag-chip ag-keep">Keeps <b>${count('zostaje')}</b></span>
       <span class="ag-chip ag-auto">Paused by guard <b>${count('wylaczony_auto')}</b></span>
@@ -82,7 +87,7 @@
   function render() {
     const el = document.getElementById('agTable');
     if (!el) return;
-    if (!state.rows.length) { el.innerHTML = '<p class="empty-state">No Meta data yet. The guard fills this table every 5 minutes once the campaign is added.</p>'; return; }
+    if (!state.rows.length) { el.innerHTML = guardBarHtml() + '<p class="empty-state">No Meta data yet. The guard fills this table every 5 minutes.</p>'; return; }
     const body = sortedRows().map((r) => {
       const m = metrics(r), on = r.status === 'ACTIVE', busy = state.pending[r.adset_id];
       const guard = GUARD_LABEL[r.guard] || r.guard;
@@ -95,7 +100,7 @@
         <td>${usd(m.spend)}</td><td>${m.clicks}</td><td>${m.cpr == null ? '—' : usd(m.cpr)}</td>
         <td class="ag-left"><span class="ag-pill">${esc(guard)}</span>${when}</td></tr>`;
     }).join('');
-    el.innerHTML = summaryHtml() + `<table class="adset-table ag-table"><thead><tr>
+    el.innerHTML = guardBarHtml() + summaryHtml() + `<table class="adset-table ag-table"><thead><tr>
       ${th('on', 'On')}${th('name', 'Ad set')}${th('spend', 'Spend')}${th('clicks', 'Clicks')}${th('cpr', 'Cost per click')}<th class="ag-left">Guard</th>
       </tr></thead><tbody>${body}</tbody></table>`;
   }
