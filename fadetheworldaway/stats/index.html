@@ -60,6 +60,20 @@
   </section>
 
   <section class="stats-panels">
+    <div class="panel panel-wide panel-ag" id="agPanel" hidden>
+      <div class="panel-header-row">
+        <h2 class="panel-title">Ad sets in Meta</h2>
+        <div class="ag-period">
+          <button class="ag-tab active" data-period="today">Today</button>
+          <button class="ag-tab" data-period="total">Since start</button>
+        </div>
+      </div>
+      <div class="table-scroll" id="agTable">
+        <p class="empty-state">No data yet</p>
+      </div>
+      <p class="panel-foot">Clicks are unique sessions that tapped the Spotify button on this page (real time). On day 1 the guard pauses an ad set at the threshold with no click; one click keeps it on until midnight. Click a column header to sort.</p>
+    </div>
+
     <div class="panel">
       <h2 class="panel-title">Countries</h2>
       <div class="bar-list" id="countryList">
@@ -148,5 +162,6 @@
 <script>const RELEASE_SLUG = "fadetheworldaway";</script>
 <script src="adsets.js"></script>
 <script src="stats.js"></script>
+<script src="adguard.js"></script>
 </body>
 </html>
