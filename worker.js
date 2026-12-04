@@ -36,6 +36,7 @@ const PROXY_RULES = {
   // dane Spotify for Artists (funkcja s4a-sync, 2026-12-04), tylko odczyt
   s4a_tracks: ["GET"],
   s4a_daily: ["GET"],
+  s4a_totals: ["GET"],
   s4a_sync_log: ["GET"],
 };
 const PROXY_REQUEST_HEADERS = ["content-type", "range", "range-unit"];
