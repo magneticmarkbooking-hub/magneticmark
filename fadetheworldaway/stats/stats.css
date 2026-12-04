@@ -500,3 +500,7 @@ body {
   border-radius: 999px; padding: 3px 10px; font: 600 11px var(--font-body); cursor: pointer; }
 .reset-stats-btn:hover { background: rgba(248,113,113,0.15); }
 .reset-stats-btn:disabled { opacity: 0.5; cursor: wait; }
+
+.back-allstats { color: var(--gray); text-decoration: none; font: 600 12px var(--font-body); margin-right: 12px;
+  border: 1px solid var(--card-border); border-radius: 999px; padding: 3px 10px; }
+.back-allstats:hover { color: var(--white); border-color: var(--accent); }
