@@ -22,6 +22,14 @@
     <p class="subtitle">Pick a release to see its stats</p>
   </header>
 
+  <section class="pb-section" aria-labelledby="pbTitle">
+    <div class="pb-head">
+      <h2 id="pbTitle">Earnings &amp; payback</h2>
+      <div class="pb-range"><button type="button" class="on" data-r="90">90 days</button><button type="button" data-r="365">12 months</button></div>
+    </div>
+    <div id="paybackBody"><p class="empty-state">Loading earnings…</p></div>
+  </section>
+
   <section id="releaseGrid" class="release-grid">
     <p class="empty-state">Loading releases…</p>
   </section>
@@ -52,5 +60,6 @@
 
 <script src="/stats-api.js"></script>
 <script src="all-stats.js"></script>
+<script src="payback.js"></script>
 </body>
 </html>

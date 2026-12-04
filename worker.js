@@ -38,6 +38,12 @@ const PROXY_RULES = {
   s4a_daily: ["GET"],
   s4a_totals: ["GET"],
   s4a_sync_log: ["GET"],
+  // zwrot z wydan i zrodla streamow (2026-12-04), tylko odczyt
+  s4a_sources: ["GET"],
+  s4a_countries: ["GET"],
+  v_streams_daily: ["GET"],
+  v_spend_daily: ["GET"],
+  v_release_payback: ["GET"],
 };
 const PROXY_REQUEST_HEADERS = ["content-type", "range", "range-unit"];
 const PROXY_RESPONSE_HEADERS = ["content-type", "content-range"];
