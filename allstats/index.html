@@ -25,8 +25,13 @@
   <section class="pb-section" aria-labelledby="pbTitle">
     <div class="pb-head">
       <h2 id="pbTitle">Earnings &amp; payback</h2>
-      <div class="pb-range"><button type="button" class="on" data-r="90">90 days</button><button type="button" data-r="365">12 months</button></div>
+      <div class="pb-range">
+        <button type="button" id="dkUploadBtn" title="DistroKid: Bank → See excruciating detail → download results.csv">Upload DistroKid CSV</button>
+        <input type="file" id="dkFile" accept=".csv,.tsv,text/csv" hidden>
+        <button type="button" class="on" data-r="90">90 days</button><button type="button" data-r="365">12 months</button>
+      </div>
     </div>
+    <p id="dkStatus" class="pb-foot" style="margin:-6px 0 10px"></p>
     <div id="paybackBody"><p class="empty-state">Loading earnings…</p></div>
   </section>
 
@@ -61,5 +66,6 @@
 <script src="/stats-api.js"></script>
 <script src="all-stats.js"></script>
 <script src="payback.js"></script>
+<script src="distrokid.js"></script>
 </body>
 </html>

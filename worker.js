@@ -45,6 +45,9 @@ const PROXY_RULES = {
   v_spend_daily: ["GET"],
   v_release_payback: ["GET"],
   v_song_payback: ["GET"],
+  v_dk_song_month: ["GET"],
+  v_dk_postings: ["GET"],
+  distrokid_imports: ["GET"],
 };
 const PROXY_REQUEST_HEADERS = ["content-type", "range", "range-unit"];
 const PROXY_RESPONSE_HEADERS = ["content-type", "content-range"];
@@ -401,6 +404,41 @@ async function handleStatsReset(request, env, url) {
   return json({ ok: true, slug, deleted }, 200, NO_STORE);
 }
 
+// ---------- import wplywow DistroKid (allstats, 2026-12-04) ----------
+// Przegladarka sumuje results.csv do wierszy (miesiac, dzien zaksiegowania, sklep, ISRC) i wysyla je tutaj.
+// Zapis przez funkcje SQL distrokid_import (upsert, nowe ISRC do przypisania).
+const DK_MAX_ROWS = 50000;
+const DK_CHUNK = 5000;
+
+function isDkRow(r) {
+  return r && typeof r === "object" && /^\d{4}-\d{2}$/.test(r.sale_month) && /^\d{4}-\d{2}-\d{2}$/.test(r.inserted)
+    && typeof r.store === "string" && r.store.length <= 80 && typeof r.isrc === "string" && r.isrc.length <= 20
+    && Number.isFinite(Number(r.earnings));
+}
+
+async function handleDistrokidImport(request, env, url) {
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405, NO_STORE);
+  if (!(await hasValidSession(request, env))) return json({ error: "Login required" }, 401, NO_STORE);
+  if (!isSameOrigin(request, url)) return json({ error: "Forbidden" }, 403, NO_STORE);
+  let body;
+  try { body = await request.json(); } catch { return json({ error: "Bad request" }, 400, NO_STORE); }
+  const rows = Array.isArray(body?.rows) ? body.rows : null;
+  if (!rows || !rows.length || rows.length > DK_MAX_ROWS || !rows.every(isDkRow)) {
+    return json({ error: "Bad rows" }, 400, NO_STORE);
+  }
+  const headers = { apikey: env.SUPABASE_SERVICE_KEY, "Content-Type": "application/json" };
+  if (env.SUPABASE_SERVICE_KEY.startsWith("eyJ")) headers.Authorization = `Bearer ${env.SUPABASE_SERVICE_KEY}`;
+  let result = null;
+  for (let i = 0; i < rows.length; i += DK_CHUNK) {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/distrokid_import`, {
+      method: "POST", headers, body: JSON.stringify({ rows: rows.slice(i, i + DK_CHUNK) }),
+    });
+    if (!res.ok) return json({ error: "Import failed", status: res.status }, 502, NO_STORE);
+    result = await res.json();
+  }
+  return json({ ok: true, ...result, sent: rows.length }, 200, NO_STORE);
+}
+
 // ---------- strony paneli ----------
 
 function isProtectedPage(pathname) {
@@ -437,6 +475,7 @@ export default {
     if (path === "/api/stats-login") return handleLogin(request, env, url);
     if (path === "/api/stats-logout") return handleLogout(request, url);
     if (path === "/api/stats-reset") return handleStatsReset(request, env, url);
+    if (path === "/api/distrokid-import") return handleDistrokidImport(request, env, url);
     if (path.startsWith(PROXY_PREFIX)) return handleSupabaseProxy(request, env, url);
 
     if (isProtectedPage(decodedPath(path))) return serveProtectedPage(request, env, url);

@@ -10,7 +10,8 @@
   const CATALOG_COLOR = 'rgba(255,255,255,0.28)';
   const RANGES = { '90': 90, '365': 365 };
   const TOP_SONGS = 7;            // ile piosenek ma wlasny kolor na wykresie, reszta jako Other songs
-  const state = { range: '90', streams: [], spend: [], releases: [], titles: {}, top: [], showAll: false };
+  const state = { range: '90', streams: [], spend: [], releases: [], titles: {}, top: [], showAll: false,
+    dk: { bySong: {}, total: 0, lastSpotifyMonth: null, postings: [] } };
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const usd = (n, dec) => '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: dec ?? 0, maximumFractionDigits: dec ?? 0 });
@@ -40,7 +41,7 @@
 .pb-table th:first-child,.pb-table td:first-child{text-align:left}
 .pb-table th{font-size:12px;color:var(--gray);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .pb-ok{color:#1ed760;font-weight:700}.pb-no{color:#facc15}
-.pb-bar{display:inline-block;width:44px;height:6px;border-radius:3px;background:rgba(255,255,255,.1);vertical-align:middle;margin-left:8px;overflow:hidden}
+.pb-bar{display:inline-block;width:30px;height:6px;border-radius:3px;background:rgba(255,255,255,.1);vertical-align:middle;margin-left:8px;overflow:hidden}
 .pb-bar i{display:block;height:100%;background:#1ed760}
 .pb-foot{font-size:12px;color:var(--gray);margin-top:10px;line-height:1.5}
 .pb-scroll{overflow-x:auto}`;
@@ -104,9 +105,10 @@
     const total = (d) => Object.values(ix.byDay[d] || {}).reduce((s, v) => s + v, 0);
     const sumLast = (n) => ix.days.slice(-n).reduce((s, d) => s + total(d), 0);
     const spendAll = state.releases.reduce((s, r) => s + Number(r.spend_usd || 0), 0);
-    const earnedAll = state.releases.reduce((s, r) => s + earn(Number(r.streams_all || 0)), 0);
+    const earnedAll = state.releases.reduce((s, r) => s + earnedOf(r).total, 0);
     const songsWithAds = state.releases.filter((r) => r.slug !== 'other' && Number(r.spend_usd) > 0);
-    const paid = songsWithAds.filter((r) => earn(Number(r.streams_all)) >= Number(r.spend_usd)).length;
+    const paid = songsWithAds.filter((r) => earnedOf(r).total >= Number(r.spend_usd)).length;
+    const lastPost = state.dk.postings[state.dk.postings.length - 1];
     const k = (label, value, note, cls) => `<div class="pb-kpi ${cls || ''}"><span>${label}</span><b>${value}</b>${note ? `<i>${note}</i>` : ''}</div>`;
     return `<div class="pb-kpis">
       ${k('Earned ' + (last ? last.slice(5).replace('-', '/') : ''), usd(earn(total(last)), 2), num(total(last)) + ' streams')}
@@ -114,6 +116,7 @@
       ${k('Last 28 days', usd(earn(sumLast(28))), num(sumLast(28)) + ' streams')}
       ${k('Last 12 months', usd(earn(sumLast(365))), 'whole catalog')}
       ${k('Earned all time', usd(earnedAll), Math.round(earnedAll / Math.max(1, spendAll) * 100) + '% of ad spend', earnedAll >= spendAll ? 'good' : 'bad')}
+      ${state.dk.total ? k('DistroKid paid', usd(state.dk.total), lastPost ? 'last posting ' + lastPost.inserted + ': ' + usd(lastPost.earnings) : '') : k('DistroKid', '—', 'upload results.csv')}
       ${k('Ad spend', usd(spendAll), 'Meta, all accounts')}
       ${k('Songs paid back', `${paid}/${songsWithAds.length}`, 'songs that had ads')}
     </div>`;
@@ -180,6 +183,19 @@
     return out;
   }
 
+  // Zarobek piosenki: prawdziwe wplywy DistroKid (wszystkie sklepy) plus szacunek streamow S4A
+  // z dni po ostatnim zaksiegowanym miesiacu Spotify. Bez danych DistroKid sam szacunek S4A.
+  function earnedOf(r) {
+    const est = earn(Number(r.streams_all || 0));
+    if (!state.dk.total) return { total: est, paid: null, pending: est };
+    const paid = state.dk.bySong[r.slug] || 0;
+    const m = state.dk.lastSpotifyMonth;
+    const after = m ? addDays(m + '-01', 32).slice(0, 7) + '-01' : '0000';
+    const daily = songDaily(r.slug);
+    const pending = earn(Object.entries(daily).filter(([d]) => d >= after).reduce((s, [, v]) => s + v, 0));
+    return { total: paid + pending, paid, pending };
+  }
+
   // Dzien zwrotu: pierwszy dzien, w ktorym skumulowany zarobek >= skumulowany wydatek. Gdy reklamy
   // ruszyly przed poczatkiem dziennej historii (12 miesiecy), daty nie da sie policzyc.
   function paybackDay(r, daily, days) {
@@ -197,7 +213,7 @@
 
   function songRow(r, days) {
     const daily = songDaily(r.slug);
-    const spend = Number(r.spend_usd || 0), earned = earn(Number(r.streams_all || 0));
+    const spend = Number(r.spend_usd || 0), ea = earnedOf(r), earned = ea.total;
     const recent = days.slice(-7).reduce((s, d) => s + (daily[d] || 0), 0) / 7;
     const ret = spend > 0 ? earned / spend : null;
     let status = '<span style="opacity:.5">no ads</span>';
@@ -213,7 +229,7 @@
     const pct = ret == null ? '—' : `${num(Math.round(ret * 100))}%<span class="pb-bar"><i style="width:${Math.min(100, ret * 100)}%"></i></span>`;
     const ads = r.ads_from ? `${esc(r.ads_from.slice(2, 7))}–${esc(r.ads_to.slice(2, 7))}` : (r.campaigns > 0 ? 'no data' : '—');
     return `<tr><td title="${r.released ? 'Released ' + esc(r.released) : ''}"><span style="color:${colorOf(r.slug)}">■</span> ${esc(r.title || r.slug)}</td>
-      <td>${ads}</td><td>${usd(spend)}</td><td>${num(r.streams_all)}</td><td>${usd(earned)}</td><td>${pct}</td><td>${status}</td>
+      <td>${ads}</td><td>${usd(spend)}</td><td>${num(r.streams_all)}</td><td>${ea.paid == null ? '—' : usd(ea.paid)}</td><td title="DistroKid paid + Spotify streams not posted yet">${usd(earned)}</td><td>${pct}</td><td>${status}</td>
       <td>${usd(earn(recent) * 30)}</td></tr>`;
   }
 
@@ -222,7 +238,7 @@
     const noAds = state.releases.filter((r) => !(Number(r.spend_usd) > 0 || r.campaigns > 0));
     const list = state.showAll ? [...withAds, ...noAds] : withAds;
     const more = noAds.length ? `<button type="button" class="pb-more" style="margin-top:10px;padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.15);background:transparent;color:#fff;font:inherit;font-size:13px;cursor:pointer">${state.showAll ? 'Hide songs without ads' : `Show ${noAds.length} songs without ads`}</button>` : '';
-    return `<div class="pb-scroll"><table class="pb-table"><thead><tr><th>Song</th><th>Ads ran</th><th>Ad spend</th><th>Streams</th><th>Earned</th><th>Return</th><th>Paid back</th><th>$/month now</th></tr></thead><tbody>${list.map((r) => songRow(r, ix.days)).join('')}</tbody></table></div>${more}`;
+    return `<div class="pb-scroll"><table class="pb-table"><thead><tr><th>Song</th><th>Ads ran</th><th>Ad spend</th><th>Streams</th><th>DistroKid paid</th><th>Earned</th><th>Return</th><th>Paid back</th><th>$/month now</th></tr></thead><tbody>${list.map((r) => songRow(r, ix.days)).join('')}</tbody></table></div>${more}`;
   }
 
   function render() {
@@ -231,7 +247,7 @@
     if (!ix.days.length) { el.innerHTML = '<p class="empty-state">No Spotify data yet.</p>'; return; }
     const ch = chartHtml(ix);
     el.innerHTML = `${kpisHtml(ix)}<div class="pb-card">${ch.html}</div><div class="pb-card">${tableHtml(ix)}</div>
-      <p class="pb-foot">Earnings = Spotify streams from Spotify for Artists × $${RATE_PER_1000} per 1,000 (net DistroKid rate). All versions of a song (Radio Edit, Original, Extended) count together. Spotify only, YouTube and other stores not included. DistroKid pays about 57 days after the end of the month. Ad spend = all Meta campaigns on all ad accounts, PLN converted at the NBP rate; Meta keeps spend data for 37 months, so campaigns from 2022–2023 show no data. Payback date = first day cumulative earnings passed cumulative ad spend (only when the ads ran inside the 12-month daily history).</p>`;
+      <p class="pb-foot">Earned = money DistroKid posted (all stores, from the uploaded results.csv) plus Spotify streams after the last posted Spotify month × $${RATE_PER_1000} per 1,000; without a DistroKid file only the stream estimate. Daily chart and KPIs for days are the Spotify estimate. All versions of a song (Radio Edit, Original, Extended) count together. DistroKid pays about 57 days after the end of the month. Ad spend = all Meta campaigns on all ad accounts, PLN converted at the NBP rate; Meta keeps spend data for 37 months, so campaigns from 2022–2023 show no data. Payback date = first day cumulative earnings passed cumulative ad spend (only when the ads ran inside the 12-month daily history).</p>`;
     attachTip(el.querySelector('.pb-chart'), ix, ch.days, ch.geo, ch.slugs);
     const more = el.querySelector('.pb-more');
     if (more) more.addEventListener('click', () => { state.showAll = !state.showAll; render(); });
@@ -242,20 +258,36 @@
     if (!el) return;
     try {
       const since = addDays(new Date().toISOString().slice(0, 10), -400);
-      const [streams, spend, songs] = await Promise.all([
+      const [streams, spend, songs, dkSong, dkPost] = await Promise.all([
         rows(`v_streams_daily?select=day,slug,streams&day=gte.${since}&order=day.asc`),
         rows(`v_spend_daily?select=slug,day,spend_usd&order=day.asc`),
         rows(`v_song_payback?select=*`),
+        rows(`v_dk_song_month?select=slug,sale_month,store_group,earnings`).catch(() => []),
+        rows(`v_dk_postings?select=inserted,earnings,spotify&order=inserted.asc`).catch(() => []),
       ]);
+      const bySong = {};
+      let total = 0, lastSpotifyMonth = null;
+      dkSong.forEach((r) => {
+        const e = Number(r.earnings || 0);
+        bySong[r.slug] = (bySong[r.slug] || 0) + e;
+        total += e;
+        if (r.store_group === 'Spotify' && (!lastSpotifyMonth || r.sale_month > lastSpotifyMonth)) lastSpotifyMonth = r.sale_month;
+      });
+      state.dk = { bySong, total, lastSpotifyMonth, postings: dkPost };
       state.streams = streams;
       state.spend = spend;
       songs.forEach((r) => { state.titles[r.slug] = r.title; });
-      state.releases = songs.sort((a, b) => Number(b.spend_usd) - Number(a.spend_usd) || Number(b.streams_all) - Number(a.streams_all));
+      // piosenki bez streamow i bez reklam, ale z wplywami DistroKid (utwory zdjete ze Spotify) tez w tabeli
+      state.releases = songs.filter((r) => Number(r.spend_usd) > 0 || r.campaigns > 0 || Number(r.streams_all) > 0 || bySong[r.slug])
+        .sort((a, b) => Number(b.spend_usd) - Number(a.spend_usd) || earnedOf(b).total - earnedOf(a).total);
       pickTop();
       render();
-      document.querySelectorAll('.pb-range button').forEach((b) => b.addEventListener('click', () => {
+      if (load.bound) return;
+      load.bound = true;
+      document.addEventListener('mm-distrokid-imported', load);
+      document.querySelectorAll('.pb-range button[data-r]').forEach((b) => b.addEventListener('click', () => {
         state.range = b.dataset.r;
-        document.querySelectorAll('.pb-range button').forEach((x) => x.classList.toggle('on', x === b));
+        document.querySelectorAll('.pb-range button[data-r]').forEach((x) => x.classList.toggle('on', x === b));
         render();
       }));
     } catch (err) {
