@@ -44,6 +44,7 @@ const PROXY_RULES = {
   v_streams_daily: ["GET"],
   v_spend_daily: ["GET"],
   v_release_payback: ["GET"],
+  v_song_payback: ["GET"],
 };
 const PROXY_REQUEST_HEADERS = ["content-type", "range", "range-unit"];
 const PROXY_RESPONSE_HEADERS = ["content-type", "content-range"];
