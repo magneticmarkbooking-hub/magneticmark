@@ -519,3 +519,9 @@ body {
 .ag-budget:hover { border-color: var(--accent); }
 .ag-budget:disabled { opacity: 0.5; cursor: wait; }
 .ag-table td { vertical-align: middle; }
+
+/* szeroka sekcja reklam: wychodzi poza 980 px strony na szerokich ekranach, naglowki w dwoch liniach (2026-12-04) */
+.panel-ag { --agw: min(1400px, calc(100vw - 48px)); width: var(--agw); max-width: none; margin-left: calc((100% - var(--agw)) / 2); }
+.ag-table th, .ag-table th.ag-sort { white-space: normal; line-height: 1.25; vertical-align: bottom; padding: 0 6px 8px; min-width: 56px; }
+.ag-table th.col-key { font-size: 0.68rem; }
+.ag-table td { padding: 6px; }
