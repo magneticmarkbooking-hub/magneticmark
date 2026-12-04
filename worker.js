@@ -26,10 +26,17 @@ const PROXY_RULES = {
   email_signups: ["GET"],
   site_events: ["GET"],
   release_manual_stats: ["GET", "POST"],
+  // automat dnia 1 (funkcja Supabase ad-guard, 2026-12-04): panel czyta stan ad setow i dziennik,
+  // przelacznik wstawia polecenie; klucz obcy w bazie pozwala wskazac tylko ad set pilnowanej kampanii
+  ad_guard_campaigns: ["GET"],
+  ad_guard_adsets: ["GET"],
+  ad_guard_log: ["GET"],
+  ad_guard_commands: ["POST"],
+  ad_guard_switch: ["GET", "POST"],
 };
 const PROXY_REQUEST_HEADERS = ["content-type", "range", "range-unit"];
 const PROXY_RESPONSE_HEADERS = ["content-type", "content-range"];
-// jedyny zapis z paneli: upsert recznych statystyk w All Stats
+// zapisy z paneli: upsert recznych statystyk w All Stats i polecenia przelacznika ad setow
 const PROXY_UPSERT_PREFER = "resolution=merge-duplicates,return=minimal";
 
 const NO_STORE = {
