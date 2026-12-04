@@ -65,6 +65,7 @@
     <div class="panel panel-wide panel-ag" id="agPanel" hidden>
       <div class="panel-header-row">
         <h2 class="panel-title">Ad sets in Meta</h2>
+        <button class="ag-collapse" id="agCollapse" type="button">Hide ads ▴</button>
         <div class="ag-period">
           <button class="ag-tab active" data-period="today">Today</button>
           <button class="ag-tab" data-period="total">Since start</button>
@@ -129,7 +130,7 @@
     </div>
 
     <div class="panel panel-wide">
-      <h2 class="panel-title">Ad sets and sources</h2>
+      <h2 class="panel-title" id="adsetTitle">Ad sets and sources</h2>
       <div class="table-scroll" id="adsetTable">
         <p class="empty-state">No data yet</p>
       </div>

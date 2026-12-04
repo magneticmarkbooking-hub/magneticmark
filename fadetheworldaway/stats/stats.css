@@ -504,3 +504,18 @@ body {
 .back-allstats { color: var(--gray); text-decoration: none; font: 600 12px var(--font-body); margin-right: 12px;
   border: 1px solid var(--card-border); border-radius: 999px; padding: 3px 10px; }
 .back-allstats:hover { color: var(--white); border-color: var(--accent); }
+
+/* wspolna tabela: miniatury z podgladem, budzet, zwijanie (2026-12-04) */
+.ag-collapse { margin-left: auto; margin-right: 8px; background: transparent; color: var(--gray); border: 1px solid var(--card-border);
+  border-radius: 999px; padding: 4px 12px; font: 600 12px var(--font-body); cursor: pointer; }
+.ag-collapse:hover { color: var(--white); border-color: var(--accent); }
+.ag-thumb { position: relative; display: inline-block; }
+.ag-thumb img { width: 34px; height: 60px; object-fit: cover; border-radius: 4px; display: block; }
+.ag-thumb .ag-big { display: none; position: absolute; left: 44px; top: 50%; transform: translateY(-50%);
+  width: 180px; height: auto; z-index: 20; border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,0.7); border: 1px solid var(--card-border); }
+.ag-thumb:hover .ag-big { display: block; }
+.ag-budget { background: transparent; color: var(--white); border: 1px dashed var(--card-border); border-radius: 6px;
+  padding: 2px 8px; font: 600 13px var(--font-body); cursor: pointer; }
+.ag-budget:hover { border-color: var(--accent); }
+.ag-budget:disabled { opacity: 0.5; cursor: wait; }
+.ag-table td { vertical-align: middle; }

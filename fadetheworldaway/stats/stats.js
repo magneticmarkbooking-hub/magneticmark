@@ -359,7 +359,16 @@ function adsetTableHtml(rows, listensLabel) {
 // Ad sety z celem QualifiedListen mają osobny panel, więc tu ich nie ma.
 function renderAdsetTable(sessions) {
   const el = document.getElementById('adsetTable');
-  const rows = groupAdsets(sessions).filter((g) => !isQlAdset(g.name));
+  // adguard.js pokazuje ad sety kampanii w tabeli "Ad sets in Meta" razem z danymi z Mety;
+  // tu zostaja pozostale zrodla (link w bio itp.). Grupy udostepniamy dla tamtej tabeli.
+  const all = groupAdsets(sessions);
+  window.MM_SESSIONS = sessions;
+  window.MM_ADSET_GROUPS = Object.fromEntries(all.map((g) => [g.name, g]));
+  const guarded = window.MM_GUARD_IDS;
+  const title = document.getElementById('adsetTitle');
+  if (title) title.textContent = guarded && guarded.size ? 'Other sources' : 'Ad sets and sources';
+  document.dispatchEvent(new Event('mm-stats-ready'));
+  const rows = all.filter((g) => !isQlAdset(g.name) && !(guarded && guarded.has(g.name)));
   if (!rows.length || (rows.length === 1 && !rows[0].name)) {
     el.innerHTML = '<p class="empty-state">No ad data yet</p>';
     return;
