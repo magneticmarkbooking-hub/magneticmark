@@ -366,6 +366,29 @@ async function handleSupabaseProxy(request, env, url) {
   return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
 }
 
+// ---------- reset statystyk wydania (Marek 2026-12-04: usuwa na stale) ----------
+
+// Kasuje wszystkie zdarzenia jednego wydania z release_events. Maile i reczne statystyki zostaja.
+// Tylko zalogowany panel z tej samej strony, slug z samych malych liter i cyfr, potwierdzenie slugiem.
+async function handleStatsReset(request, env, url) {
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405, NO_STORE);
+  if (!(await hasValidSession(request, env))) return json({ error: "Login required" }, 401, NO_STORE);
+  if (!isSameOrigin(request, url)) return json({ error: "Forbidden" }, 403, NO_STORE);
+  let body;
+  try { body = await request.json(); } catch { return json({ error: "Bad request" }, 400, NO_STORE); }
+  const slug = typeof body?.slug === "string" ? body.slug : "";
+  if (!/^[a-z0-9]{2,60}$/.test(slug) || body.confirm !== slug) {
+    return json({ error: "Bad slug or confirmation" }, 400, NO_STORE);
+  }
+  const headers = { apikey: env.SUPABASE_SERVICE_KEY, Prefer: "return=minimal,count=exact" };
+  if (env.SUPABASE_SERVICE_KEY.startsWith("eyJ")) headers.Authorization = `Bearer ${env.SUPABASE_SERVICE_KEY}`;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/release_events?release_slug=eq.${slug}`, { method: "DELETE", headers });
+  if (!res.ok) return json({ error: "Delete failed", status: res.status }, 502, NO_STORE);
+  const range = res.headers.get("content-range") || "";
+  const deleted = Number(range.split("/")[1]) || 0;
+  return json({ ok: true, slug, deleted }, 200, NO_STORE);
+}
+
 // ---------- strony paneli ----------
 
 function isProtectedPage(pathname) {
@@ -401,6 +424,7 @@ export default {
     if (path === "/api/send-email") return sendEmail(request, env);
     if (path === "/api/stats-login") return handleLogin(request, env, url);
     if (path === "/api/stats-logout") return handleLogout(request, url);
+    if (path === "/api/stats-reset") return handleStatsReset(request, env, url);
     if (path.startsWith(PROXY_PREFIX)) return handleSupabaseProxy(request, env, url);
 
     if (isProtectedPage(decodedPath(path))) return serveProtectedPage(request, env, url);
