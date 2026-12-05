@@ -474,6 +474,40 @@ async function handleRefresh(request, env, url) {
   return json({ step: body.step, status: res.status, ...out }, 200, NO_STORE);
 }
 
+// ---------- link Spotify na stronie wydania (2026-12-05) ----------
+// W dniu premiery funkcja s4a-sync (action release-link) zapisuje ID utworu w release_links.
+// Dopoki w /<slug>/LINK_DO_WKLEJENIA.js jest zaslepka WKLEJ_TU_ID_UTWORU, worker podstawia tam to ID,
+// bez wgrywania strony. Odpowiedz bez cache, wynik z bazy trzymany 60 s w cache workera.
+const RELEASE_LINK_FILE = /^\/([a-z0-9]{2,60})\/LINK_DO_WKLEJENIA\.js$/;
+const LINK_PLACEHOLDER = "WKLEJ_TU_ID_UTWORU";
+const LINK_CACHE_SECONDS = 60;
+
+async function releaseTrackId(env, slug) {
+  const cacheKey = new Request(`https://release-link.cache/${slug}`);
+  const cached = await caches.default.match(cacheKey);
+  if (cached) return (await cached.text()) || null;
+  const headers = { apikey: env.SUPABASE_SERVICE_KEY };
+  if (env.SUPABASE_SERVICE_KEY.startsWith("eyJ")) headers.Authorization = `Bearer ${env.SUPABASE_SERVICE_KEY}`;
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/release_links?slug=eq.${slug}&select=track_id`, { headers });
+  const rows = res.ok ? await res.json() : [];
+  const id = rows[0] && /^[A-Za-z0-9]{22}$/.test(rows[0].track_id) ? rows[0].track_id : "";
+  await caches.default.put(cacheKey, new Response(id, { headers: { "Cache-Control": `max-age=${LINK_CACHE_SECONDS}` } }));
+  return id || null;
+}
+
+async function serveReleaseLink(request, env, slug) {
+  const asset = await env.ASSETS.fetch(request);
+  if (!asset.ok) return asset;
+  const text = await asset.text();
+  const headers = new Headers(asset.headers);
+  headers.set("Cache-Control", "no-store");
+  headers.delete("ETag");
+  headers.delete("Content-Length");
+  if (!text.includes(LINK_PLACEHOLDER)) return new Response(text, { status: 200, headers });
+  const id = await releaseTrackId(env, slug).catch(() => null);
+  return new Response(id ? text.split(LINK_PLACEHOLDER).join(id) : text, { status: 200, headers });
+}
+
 // ---------- strony paneli ----------
 
 function isProtectedPage(pathname) {
@@ -514,6 +548,8 @@ export default {
     if (path === "/api/refresh") return handleRefresh(request, env, url);
     if (path.startsWith(PROXY_PREFIX)) return handleSupabaseProxy(request, env, url);
 
+    const linkFile = path.match(RELEASE_LINK_FILE);
+    if (linkFile && request.method === "GET") return serveReleaseLink(request, env, linkFile[1]);
     if (isProtectedPage(decodedPath(path))) return serveProtectedPage(request, env, url);
 
     return env.ASSETS.fetch(request);
