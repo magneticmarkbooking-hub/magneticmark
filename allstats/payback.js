@@ -59,6 +59,7 @@
   document.head.appendChild(st);
 
   // Strony po 1000 wierszy (limit PostgREST), po 5 naraz, az przyjdzie niepelna strona.
+  // Kazde zapytanie musi miec jednoznaczne sortowanie, inaczej strony gubia i dubluja wiersze.
   async function rows(path) {
     const page = async (offset) => {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}&limit=1000&offset=${offset}`, { headers: { apikey: SUPABASE_ANON_KEY } });
@@ -391,10 +392,10 @@
     try {
       const since = addDays(new Date().toISOString().slice(0, 10), -400);
       const [streams, spend, songs, dkSong, dkPost] = await Promise.all([
-        rows(`v_streams_daily?select=day,slug,streams&day=gte.${since}&order=day.asc`),
-        rows(`v_spend_daily?select=slug,day,spend_usd&order=day.asc`),
-        rows(`v_song_payback?select=*`),
-        rows(`v_dk_song_month?select=slug,sale_month,store_group,earnings`).catch(() => []),
+        rows(`v_streams_daily?select=day,slug,streams&day=gte.${since}&order=day.asc,slug.asc`),
+        rows(`v_spend_daily?select=slug,day,spend_usd&order=day.asc,slug.asc`),
+        rows(`v_song_payback?select=*&order=slug.asc`),
+        rows(`v_dk_song_month?select=slug,sale_month,store_group,earnings&order=slug.asc,sale_month.asc,store_group.asc`).catch(() => []),
         rows(`v_dk_postings?select=inserted,earnings,spotify&order=inserted.asc`).catch(() => []),
       ]);
       const bySong = {};
