@@ -1,11 +1,11 @@
 /* ===========================================================
    TUTAJ WKLEJ LINK, JAK BĘDZIESZ GO MIAŁ
    ===========================================================
-   Podmień TYLKO fragment WKLEJ_TU_ID_UTWORU na ID utworu
-   "Fade The World Away" ze Spotify. Reszta linku (?context=...) MA ZOSTAĆ
-   - to ona sprawia, że po kliknięciu odpala się piosenka, a słuchacz
-   ląduje na profilu artysty MagneticMark, a nie na pustej stronie
-   pojedynczego singla.
+   Podmień TYLKO fragment WKLEJ_TU_ID_UTWORU na ID utworu ze Spotify
+   (link do samego UTWORU, nie do albumu). Bez kontekstu artysty: Spotify
+   wyłączył odtwarzanie utworu w kontekście profilu (2026-12-05, Marek).
+   W dniu premiery od 5:30 worker sam podstawia tu ID znalezione przez
+   funkcję s4a-sync (release-link), więc ręcznie zwykle nie trzeba.
 
    Skąd wziąć ID: w Spotify prawy klik na utwór -> Udostępnij ->
    Kopiuj link do utworu. Dostaniesz coś takiego:
@@ -16,7 +16,7 @@
    11Dse1nbPerwED98N9W3D3
    (fragment ?si=... pomijasz, jest niepotrzebny)
    =========================================================== */
-const RELEASE_LINK = "https://open.spotify.com/track/WKLEJ_TU_ID_UTWORU?context=spotify%3Aartist%3A7qnCu8Un2e3gvg1ELX3HNg";
+const RELEASE_LINK = "https://open.spotify.com/track/WKLEJ_TU_ID_UTWORU";
 
 /* ===========================================================
    LINK NA TELEFON (opcjonalny)

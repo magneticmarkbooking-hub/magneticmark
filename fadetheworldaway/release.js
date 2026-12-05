@@ -447,7 +447,8 @@ function showAppChoice(appUrl, browserUrl) {
 }
 
 // Telefon (2026-10-26): aplikacja Spotify na telefonie ignoruje utwór, gdy link ma kontekst
-// artysty (?context=spotify:artist:...), i gra pierwszy utwór z profilu. Na PC działa.
+// artysty (?context=spotify:artist:...), i gra pierwszy utwór z profilu. Od 2026-12-05 link
+// w LINK_DO_WKLEJENIA.js jest bez kontekstu (Spotify go wyłączył); wycinanie zostaje jako zabezpieczenie.
 // Dlatego na telefonie: link z LINK_DO_WKLEJENIA.js (RELEASE_LINK_MOBILE, np. utwór
 // w kontekście playlisty), a bez niego sam utwór bez parametru context.
 function getMobileUrl(url) {
