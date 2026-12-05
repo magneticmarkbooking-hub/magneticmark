@@ -1,0 +1,124 @@
+/* Przycisk "Update data" w allstats (Marek 2026-12-05): pobiera swieze dane ze wszystkich zrodel
+   i pokazuje postep. Kroki ida po kolei przez /api/refresh (worker, sesja paneli):
+   Meta (wydatki), Spotify for Artists (wydania), katalog S4A (porcje po 8 utworow), DistroKid
+   (zlecenie raportu, potem czekanie na gotowy plik i import). Po zakonczeniu panel sie przeladowuje.
+   Pod przyciskiem: kiedy ostatnio odswiezylo sie kazde zrodlo (takze automatycznie z crona). */
+(function () {
+  const CATALOG_ROUNDS = 8;        // 57 utworow katalogu / 8 na porcje
+  const DK_POLL_TRIES = 10;        // ile razy sprawdzac, czy raport DistroKid jest gotowy
+  const DK_POLL_MS = 15000;
+
+  const css = `.rf-wrap{display:flex;flex-direction:column;gap:8px;margin:14px 0 26px}
+.rf-btn{align-self:flex-start;padding:9px 18px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:linear-gradient(135deg,#6600ff,#0055ff);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.rf-btn:disabled{opacity:.55;cursor:default}
+.rf-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
+.rf-step{background:rgba(255,255,255,.04);border:1px solid rgba(123,47,255,.25);border-radius:10px;padding:9px 12px;font-size:13px}
+.rf-step b{display:block;color:#fff;margin-bottom:3px}
+.rf-step span{color:var(--gray)}
+.rf-bar{height:5px;border-radius:3px;background:rgba(255,255,255,.08);margin-top:6px;overflow:hidden}
+.rf-bar i{display:block;height:100%;width:0;background:#1ed760;transition:width .4s}
+.rf-step.err .rf-bar i{background:#f87171}.rf-step.err span{color:#f87171}
+.rf-step.run .rf-bar i{background:#facc15}`;
+  const st = document.createElement('style');
+  st.textContent = css;
+  document.head.appendChild(st);
+
+  const STEPS = [
+    { id: 'meta', label: 'Meta ad spend' },
+    { id: 's4a', label: 'Spotify for Artists' },
+    { id: 'catalog', label: 'Catalog streams' },
+    { id: 'dk', label: 'DistroKid' },
+  ];
+  const ago = (iso) => {
+    if (!iso) return 'never';
+    const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+    return m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+  };
+
+  async function api(path) {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers: { apikey: SUPABASE_ANON_KEY } });
+    return res.ok ? res.json() : [];
+  }
+
+  async function step(id) {
+    const res = await fetch('/api/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ step: id }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || 'HTTP ' + res.status);
+    return body;
+  }
+
+  function setStep(id, text, pct, cls) {
+    const el = document.querySelector(`.rf-step[data-id="${id}"]`);
+    if (!el) return;
+    el.className = 'rf-step ' + (cls || '');
+    el.querySelector('span').textContent = text;
+    el.querySelector('.rf-bar i').style.width = Math.round(pct) + '%';
+  }
+
+  // Kiedy ostatnio odswiezylo sie kazde zrodlo (tez z automatu).
+  async function showLast() {
+    const [meta, s4a, dkLog, dkImp] = await Promise.all([
+      api('meta_spend_daily?select=updated_at&order=updated_at.desc&limit=1'),
+      api('s4a_sync_log?select=ok,message,created_at&order=id.desc&limit=1'),
+      api('distrokid_sync_log?select=ok,message,created_at&order=id.desc&limit=1'),
+      api('distrokid_imports?select=created_at,last_inserted,source&order=id.desc&limit=1'),
+    ]);
+    setStep('meta', 'updated ' + ago(meta[0] && meta[0].updated_at), 100);
+    setStep('s4a', s4a[0] ? `${s4a[0].ok ? 'updated' : 'error'} ${ago(s4a[0].created_at)}` : 'never', 100, s4a[0] && !s4a[0].ok ? 'err' : '');
+    setStep('catalog', 'every 10 min at 6–7 and 14–15 UTC', 100);
+    const imp = dkImp[0], log = dkLog[0];
+    const dkText = imp ? `imported ${ago(imp.created_at)} (${imp.source || 'upload'}), postings to ${imp.last_inserted}` : 'never imported';
+    setStep('dk', log && !log.ok && (!imp || log.created_at > imp.created_at) ? `${dkText} · last try: ${log.message}` : dkText, 100, log && !log.ok && (!imp || log.created_at > imp.created_at) ? 'err' : '');
+  }
+
+  async function runDistrokid() {
+    setStep('dk', 'requesting report…', 10, 'run');
+    const req = await step('dk-request');
+    if (req.error) throw new Error(req.error);
+    for (let i = 1; i <= DK_POLL_TRIES; i++) {
+      setStep('dk', `waiting for DistroKid file (${i}/${DK_POLL_TRIES})…`, 10 + i * 8, 'run');
+      await new Promise((r) => setTimeout(r, DK_POLL_MS));
+      const r = await step('dk-download');
+      if (r.ok && !r.skipped) return `imported $${Number(r.total_usd).toLocaleString('en-US')} total, postings to ${r.last_inserted}`;
+      if (r.error && r.error !== 'no file yet') throw new Error(r.error);
+    }
+    return 'report not ready yet, the next automatic run will import it';
+  }
+
+  async function run(btn) {
+    btn.disabled = true;
+    const tasks = [
+      ['meta', async () => { setStep('meta', 'updating…', 40, 'run'); const r = await step('meta'); if (!r.ok && r.error) throw new Error(r.error); return `${r.rows ?? 0} days from ${r.campaigns ?? 0} campaigns`; }],
+      ['s4a', async () => { setStep('s4a', 'updating releases…', 40, 'run'); const r = await step('s4a'); if (!r.ok) throw new Error(r.error || (r.failed || []).join('; ')); return `${r.tracks} releases, ${r.rows} days`; }],
+      ['catalog', async () => {
+        let rows = 0;
+        for (let i = 1; i <= CATALOG_ROUNDS; i++) {
+          setStep('catalog', `batch ${i}/${CATALOG_ROUNDS}…`, (i - 1) / CATALOG_ROUNDS * 100, 'run');
+          const r = await step('catalog');
+          rows += r.rows || 0;
+        }
+        return `${rows} days in ${CATALOG_ROUNDS} batches`;
+      }],
+      ['dk', runDistrokid],
+    ];
+    for (const [id, fn] of tasks) {
+      try { setStep(id, 'done: ' + await fn(), 100); } catch (err) { setStep(id, 'error: ' + err.message, 100, 'err'); }
+    }
+    btn.disabled = false;
+    btn.textContent = 'Update data';
+    document.dispatchEvent(new Event('mm-distrokid-imported'));   // przeladowuje panel Earnings & payback
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const header = document.querySelector('.stats-header');
+    if (!header) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'rf-wrap';
+    wrap.innerHTML = `<button type="button" class="rf-btn">Update data</button><div class="rf-steps">${STEPS.map((s) =>
+      `<div class="rf-step" data-id="${s.id}"><b>${s.label}</b><span>…</span><div class="rf-bar"><i></i></div></div>`).join('')}</div>`;
+    header.after(wrap);
+    const btn = wrap.querySelector('.rf-btn');
+    btn.addEventListener('click', () => { btn.textContent = 'Updating…'; run(btn); });
+    showLast().catch(() => {});
+  });
+})();

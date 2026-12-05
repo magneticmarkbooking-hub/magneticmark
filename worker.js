@@ -48,6 +48,8 @@ const PROXY_RULES = {
   v_dk_song_month: ["GET"],
   v_dk_postings: ["GET"],
   distrokid_imports: ["GET"],
+  distrokid_sync_log: ["GET"],
+  meta_spend_daily: ["GET"],
 };
 const PROXY_REQUEST_HEADERS = ["content-type", "range", "range-unit"];
 const PROXY_RESPONSE_HEADERS = ["content-type", "content-range"];
@@ -439,6 +441,32 @@ async function handleDistrokidImport(request, env, url) {
   return json({ ok: true, ...result, sent: rows.length }, 200, NO_STORE);
 }
 
+// ---------- przycisk Update data w allstats (2026-12-05) ----------
+// Jeden krok synchronizacji na zapytanie, panel wywoluje kroki po kolei i pokazuje postep.
+// Funkcje Supabase sa wdrozone bez JWT; worker dodaje tylko sprawdzenie sesji paneli.
+const REFRESH_STEPS = {
+  meta: ["meta-spend-sync", {}],
+  s4a: ["s4a-sync", {}],
+  catalog: ["s4a-sync", { catalog: true }],
+  "dk-request": ["distrokid-sync", { action: "request" }],
+  "dk-download": ["distrokid-sync", {}],
+};
+
+async function handleRefresh(request, env, url) {
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405, NO_STORE);
+  if (!(await hasValidSession(request, env))) return json({ error: "Login required" }, 401, NO_STORE);
+  if (!isSameOrigin(request, url)) return json({ error: "Forbidden" }, 403, NO_STORE);
+  let body;
+  try { body = await request.json(); } catch { return json({ error: "Bad request" }, 400, NO_STORE); }
+  const step = Object.hasOwn(REFRESH_STEPS, body?.step) ? REFRESH_STEPS[body.step] : null;
+  if (!step) return json({ error: "Unknown step" }, 400, NO_STORE);
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/${step[0]}`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(step[1]),
+  });
+  const out = await res.json().catch(() => ({ error: "Bad response " + res.status }));
+  return json({ step: body.step, status: res.status, ...out }, 200, NO_STORE);
+}
+
 // ---------- strony paneli ----------
 
 function isProtectedPage(pathname) {
@@ -476,6 +504,7 @@ export default {
     if (path === "/api/stats-logout") return handleLogout(request, url);
     if (path === "/api/stats-reset") return handleStatsReset(request, env, url);
     if (path === "/api/distrokid-import") return handleDistrokidImport(request, env, url);
+    if (path === "/api/refresh") return handleRefresh(request, env, url);
     if (path.startsWith(PROXY_PREFIX)) return handleSupabaseProxy(request, env, url);
 
     if (isProtectedPage(decodedPath(path))) return serveProtectedPage(request, env, url);
