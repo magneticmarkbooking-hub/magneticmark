@@ -156,7 +156,9 @@
         (p ? ovl.map((o) => `<br><span style="color:${o.color}">●</span> ${o.label}: <b>${fmt(p[o.key])}</b>`).join('') : '');
       tip.style.display = 'block';
       const left = (geo.x(i) / geo.W) * r.width;
-      tip.style.left = Math.min(Math.max(0, left - tip.offsetWidth / 2), r.width - tip.offsetWidth) + 'px';
+      // po przeciwnej stronie kursora niz polowa wykresu, zeby nie zaslanial ogladanego miejsca
+      const pos = left > r.width / 2 ? left - tip.offsetWidth - 16 : left + 16;
+      tip.style.left = Math.min(Math.max(0, pos), Math.max(0, r.width - tip.offsetWidth)) + 'px';
       tip.style.top = '0px';
     });
     box.querySelector('.s4a-hit').addEventListener('mouseleave', () => { tip.style.display = 'none'; cursor.setAttribute('visibility', 'hidden'); });

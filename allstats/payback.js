@@ -75,6 +75,13 @@
     return out;
   }
 
+  // Dymek po przeciwnej stronie kursora niz polowa wykresu, zeby nie zaslanial ogladanego miejsca.
+  function placeTip(x, w, width) {
+    const gap = 16;
+    const pos = x > width / 2 ? x - w - gap : x + gap;
+    return Math.min(Math.max(0, pos), Math.max(0, width - w));
+  }
+
   function niceMax(v) {
     if (v <= 0) return 1;
     const p = Math.pow(10, Math.floor(Math.log10(v)));
@@ -224,7 +231,7 @@
         (ix.spend[d] ? `<br><span style="color:#f87171">■</span> Ad spend: ${usd(ix.spend[d], 2)}` : '');
       tip.style.display = 'block';
       const left = geo.x(i) / geo.W * r.width;
-      tip.style.left = Math.min(Math.max(0, left + 12), r.width - tip.offsetWidth) + 'px';
+      tip.style.left = placeTip(left, tip.offsetWidth, r.width) + 'px';
     });
     box.querySelector('.pb-hit').addEventListener('mouseleave', () => { tip.style.display = 'none'; cur.setAttribute('visibility', 'hidden'); });
   }
@@ -302,7 +309,7 @@
       tip.innerHTML = `<strong>${p.day}</strong>${i >= g.hN ? ' · forecast' : ''}<br>Total: <b>${usd(p.total, 2)}</b>${p.lo != null ? ` (${usd(p.lo)}–${usd(p.hi)})` : ''}<br>Spotify: ${usd(p.spotify, 2)} (${num(Math.round(p.streams))} streams)<br>YouTube &amp; other: ${usd(state.model.otherDaily, 2)}`;
       tip.style.display = 'block';
       const left = g.x(i) / g.W * r.width;
-      tip.style.left = Math.min(Math.max(0, left + 12), r.width - tip.offsetWidth) + 'px';
+      tip.style.left = placeTip(left, tip.offsetWidth, r.width) + 'px';
     });
     box.querySelector('.pb-hit').addEventListener('mouseleave', () => { tip.style.display = 'none'; cur.setAttribute('visibility', 'hidden'); });
   }
