@@ -9,8 +9,9 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    // panele statystyk przechodza przez worker (haslo), reszta strony idzie prosto z assets
-    "run_worker_first": ["/api/*", "/allstats", "/allstats/*", "/*/stats", "/*/stats/*"]
+    // panele statystyk przechodza przez worker (haslo), reszta strony idzie prosto z assets;
+    // LINK_DO_WKLEJENIA.js tez przez worker: w dniu premiery podstawia ID utworu (2026-12-05)
+    "run_worker_first": ["/api/*", "/allstats", "/allstats/*", "/*/stats", "/*/stats/*", "/*/LINK_DO_WKLEJENIA.js"]
   },
   // limit prob logowania do paneli: 5 na minute z jednego IP
   "ratelimits": [
