@@ -452,12 +452,14 @@
       state.streams = streams;
       state.spend = spend;
       state.model = buildModel(dkSong);
+      window.MM_EARNINGS_MODEL = state.model;   // dla rubryki Tax (spodziewana nastepna wyplata)
       songs.forEach((r) => { state.titles[r.slug] = r.title; });
       // piosenki bez streamow i bez reklam, ale z wplywami DistroKid (utwory zdjete ze Spotify) tez w tabeli
       state.releases = songs.filter((r) => Number(r.spend_usd) > 0 || r.campaigns > 0 || Number(r.streams_all) > 0 || bySong[r.slug])
         .sort((a, b) => Number(b.spend_usd) - Number(a.spend_usd) || earnedOf(b).total - earnedOf(a).total);
       pickTop();
       render();
+      document.dispatchEvent(new Event('mm-earnings-ready'));
       if (load.bound) return;
       load.bound = true;
       document.addEventListener('mm-distrokid-imported', load);

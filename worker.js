@@ -53,6 +53,9 @@ const PROXY_RULES = {
   yt_channel_daily: ["GET"],
   v_yt_song_daily: ["GET"],
   yt_sync_log: ["GET"],
+  // rubryka Tax w allstats (2026-12-05): wyplaty (dzien wplywu do poprawienia) i pola z PIT-11
+  distrokid_withdrawals: ["GET", "POST"],
+  tax_inputs: ["GET", "POST"],
 };
 const PROXY_REQUEST_HEADERS = ["content-type", "range", "range-unit"];
 const PROXY_RESPONSE_HEADERS = ["content-type", "content-range"];
