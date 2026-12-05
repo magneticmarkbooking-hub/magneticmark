@@ -149,13 +149,13 @@
           <span>Next payout ≈ ${usd(nx.amount)} (Spotify ${esc(nx.month)} posts ≈ ${esc(nx.posted)}). Requested right away it lands ≈ ${esc(nx.arrive)}${nx.arrive.startsWith(String(state.year)) ? '' : ', already next year'}. Tick to see the tax if it arrives in ${state.year}.</span></label></div>` : ''}
       </div>
       <div class="tx-card tx-form"><h3>Your numbers (PIT-11 and other)</h3>
-        <label>Employment net income (zł)<input type="number" step="0.01" data-k="employment_income" value="${Number(i.employment_income || 0)}"></label>
-        <label>Tax paid by employer (zł)<input type="number" step="0.01" data-k="employment_tax_paid" value="${Number(i.employment_tax_paid || 0)}"></label>
+        <label>Employment income: revenue − costs − social ZUS (PIT-11, zł)<input type="number" step="0.01" data-k="employment_income" value="${Number(i.employment_income || 0)}"></label>
+        <label>Income tax advances only: „zaliczka na podatek” (PIT-11, zł)<input type="number" step="0.01" data-k="employment_tax_paid" value="${Number(i.employment_tax_paid || 0)}"></label>
         <label>Other music income, e.g. YouTube AdSense (zł)<input type="number" step="0.01" data-k="other_income" value="${Number(i.other_income || 0)}"></label>
         <label style="justify-content:flex-start;gap:8px;cursor:pointer"><input type="checkbox" data-k="joint" ${i.joint ? 'checked' : ''}>Joint with spouse (ask the advisor first)</label>
         ${i.joint ? `<label>Spouse net income (zł)<input type="number" step="0.01" data-k="spouse_income" value="${Number(i.spouse_income || 0)}"></label>
         <label>Spouse tax paid (zł)<input type="number" step="0.01" data-k="spouse_tax_paid" value="${Number(i.spouse_tax_paid || 0)}"></label>` : ''}
-        <p class="tx-foot">Saved automatically. Take employment numbers from PIT-11 (income minus costs, and advance tax).</p>
+        <p class="tx-foot">Saved automatically. Advances = only the income tax the employer withheld, not ZUS, not health insurance, not the employer’s costs.</p>
       </div></div>
       <div class="tx-card" style="margin-top:14px"><h3>DistroKid payouts that count for ${state.year} (by the day money reached the bank)</h3>
         <div style="overflow-x:auto"><table class="tx-table"><thead><tr><th>Payout</th><th>Reached bank</th><th>USD</th><th>US tax</th><th>NBP rate (day)</th><th>PLN</th></tr></thead>
