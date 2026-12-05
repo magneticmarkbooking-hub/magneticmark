@@ -22,7 +22,7 @@
     <p class="subtitle">Pick a release to see its stats</p>
   </header>
 
-  <section class="pb-section" aria-labelledby="pbTitle">
+  <section class="pb-section" id="earnings" aria-labelledby="pbTitle">
     <div class="pb-head">
       <h2 id="pbTitle">Earnings &amp; payback</h2>
       <div class="pb-range">
@@ -32,10 +32,11 @@
       </div>
     </div>
     <p id="dkStatus" class="pb-foot" style="margin:-6px 0 10px"></p>
-    <div id="paybackBody"><p class="empty-state">Loading earnings…</p></div>
+    <!-- miejsce zarezerwowane na czas ladowania, zeby rubryka Tax nie uciekala w dol po zaladowaniu wykresow -->
+    <div id="paybackBody" style="min-height:2100px"><p class="empty-state">Loading earnings…</p></div>
   </section>
 
-  <section class="tx-section" aria-labelledby="taxTitle">
+  <section class="tx-section" id="tax" aria-labelledby="taxTitle">
     <div class="tx-head">
       <h2 id="taxTitle">Tax</h2>
       <select id="taxYear" aria-label="Tax year"></select>
@@ -43,7 +44,7 @@
     <div id="taxBody"><p class="empty-state">Loading tax estimate…</p></div>
   </section>
 
-  <section id="releaseGrid" class="release-grid">
+  <section id="releaseGrid" class="release-grid" style="scroll-margin-top:20px">
     <p class="empty-state">Loading releases…</p>
   </section>
 

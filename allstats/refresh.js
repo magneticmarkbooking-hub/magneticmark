@@ -118,7 +118,9 @@
     if (!header) return;
     const wrap = document.createElement('div');
     wrap.className = 'rf-wrap';
-    wrap.innerHTML = `<button type="button" class="rf-btn">Update data</button><div class="rf-steps">${STEPS.map((s) =>
+    wrap.innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="rf-btn">Update data</button>
+      <nav aria-label="Sections" style="display:flex;gap:6px;flex-wrap:wrap">${[['earnings', 'Earnings'], ['tax', 'Tax'], ['releaseGrid', 'Releases']].map(([id, l]) =>
+        `<a href="#${id}" style="padding:7px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.18);color:#fff;text-decoration:none;font-size:13px">${l}</a>`).join('')}</nav></div><div class="rf-steps">${STEPS.map((s) =>
       `<div class="rf-step" data-id="${s.id}"><b>${s.label}</b><span>…</span><div class="rf-bar"><i></i></div></div>`).join('')}</div>`;
     header.after(wrap);
     const btn = wrap.querySelector('.rf-btn');
