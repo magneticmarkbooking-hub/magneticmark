@@ -13,7 +13,8 @@
   const TOP_SONGS = 7;            // ile piosenek ma wlasny kolor na wykresie, reszta jako Other songs
   const state = { range: '90', streams: [], spend: [], releases: [], titles: {}, top: [], showAll: false,
     dk: { bySong: {}, total: 0, lastSpotifyMonth: null, postings: [] },
-    model: { rate: RATE_PER_1000, rateFrom: null, otherDaily: 0, otherFrom: null, pending: [] } };
+    model: { rate: RATE_PER_1000, rateFrom: null, otherDaily: 0, otherFrom: null, pending: [], ytRate: 0, ytFrom: null, ytAvg: 0, ytLastMonth: null },
+    yt: { byDay: {}, songDaily: {} } };
   const daysIn = (m) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
   const monthEnd = (m) => `${m}-${String(daysIn(m)).padStart(2, '0')}`;
 
@@ -127,12 +128,29 @@
       s4aMonth[k] = (s4aMonth[k] || 0) + r.streams;
       (s4aDays[k] = s4aDays[k] || new Set()).add(r.day);
     });
-    const spot = {}, other = {};
+    const spot = {}, other = {}, yt = {};
     dkSong.forEach((r) => {
-      const e = Number(r.earnings || 0);
-      if (r.store_group === 'Spotify') spot[r.sale_month] = (spot[r.sale_month] || 0) + e;
-      else other[r.sale_month] = (other[r.sale_month] || 0) + e;
+      const e = Number(r.earnings || 0), k = r.sale_month;
+      if (r.store_group === 'Spotify') spot[k] = (spot[k] || 0) + e;
+      else if (r.store_group === 'YouTube') yt[k] = (yt[k] || 0) + e;
+      else other[k] = (other[k] || 0) + e;
     });
+    // YouTube: stawka za 1000 wyswietlen kanalu (YouTube Analytics) z wplywow YouTube w DistroKid
+    const ytMonth = {}, ytDays = {};
+    Object.entries(state.yt.byDay).forEach(([d, v]) => {
+      const k = d.slice(0, 7);
+      ytMonth[k] = (ytMonth[k] || 0) + v;
+      (ytDays[k] = ytDays[k] || new Set()).add(d);
+    });
+    const ytFull = (k) => ytDays[k] && ytDays[k].size >= daysIn(k) - 1;
+    const ytMonths = Object.keys(yt).filter((k) => ytFull(k) && ytMonth[k] > 0).sort().slice(-RATE_MONTHS);
+    if (ytMonths.length) {
+      m.ytRate = ytMonths.reduce((s, k) => s + yt[k], 0) / ytMonths.reduce((s, k) => s + ytMonth[k], 0) * 1000;
+      m.ytFrom = ytMonths;
+    }
+    m.ytLastMonth = Object.keys(yt).sort().pop() || null;
+    const ytLast = Object.keys(state.yt.byDay).sort().slice(-7);
+    m.ytAvg = ytLast.length ? ytLast.reduce((s, d) => s + state.yt.byDay[d], 0) / ytLast.length : 0;
     const full = (k) => s4aDays[k] && s4aDays[k].size >= daysIn(k) - 1;
     const rateMonths = Object.keys(spot).filter((k) => full(k) && s4aMonth[k] > 0).sort().slice(-RATE_MONTHS);
     if (rateMonths.length) {
@@ -153,12 +171,15 @@
   }
 
   // Zarobek dnia ze wszystkich sklepow: Spotify ze streamow S4A plus srednia dzienna YouTube i reszty.
-  const dayEarn = (streams) => earn(streams) + state.model.otherDaily;
+  const ytViews = (day) => (state.yt.byDay[day] ?? state.model.ytAvg);
+  const ytEarn = (views) => views * state.model.ytRate / 1000;
+  const dayEarn = (streams, day) => earn(streams) + ytEarn(ytViews(day)) + state.model.otherDaily;
 
   function kpisHtml(ix) {
     const last = ix.days[ix.days.length - 1];
     const total = (d) => Object.values(ix.byDay[d] || {}).reduce((s, v) => s + v, 0);
     const sumLast = (n) => ix.days.slice(-n).reduce((s, d) => s + total(d), 0);
+    const sumEarn = (n) => ix.days.slice(-n).reduce((s, d) => s + dayEarn(total(d), d), 0);
     const spendAll = state.releases.reduce((s, r) => s + Number(r.spend_usd || 0), 0);
     const earnedAll = state.releases.reduce((s, r) => s + earnedOf(r).total, 0);
     const songsWithAds = state.releases.filter((r) => r.slug !== 'other' && Number(r.spend_usd) > 0);
@@ -170,9 +191,9 @@
     const fc30 = fc.future.reduce((s, p) => s + p.total, 0);
     const k = (label, value, note, cls) => `<div class="pb-kpi ${cls || ''}"><span>${label}</span><b>${value}</b>${note ? `<i>${note}</i>` : ''}</div>`;
     return `<div class="pb-kpis">
-      ${k('Earned ' + (last ? last.slice(5).replace('-', '/') : ''), usd(dayEarn(total(last)), 2), 'Spotify ' + usd(earn(total(last))) + ' + other ' + usd(state.model.otherDaily))}
-      ${k('Last 7 days', usd(earn(sumLast(7)) + 7 * state.model.otherDaily), usd((earn(sumLast(7)) + 7 * state.model.otherDaily) / 7, 2) + ' / day')}
-      ${k('Last 28 days', usd(earn(sumLast(28)) + 28 * state.model.otherDaily), num(sumLast(28)) + ' streams')}
+      ${k('Earned ' + (last ? last.slice(5).replace('-', '/') : ''), usd(dayEarn(total(last), last), 2), `Spotify ${usd(earn(total(last)))} · YouTube ${usd(ytEarn(ytViews(last)))} · other ${usd(state.model.otherDaily)}`)}
+      ${k('Last 7 days', usd(sumEarn(7)), usd(sumEarn(7) / 7, 2) + ' / day')}
+      ${k('Last 28 days', usd(sumEarn(28)), num(sumLast(28)) + ' streams')}
       ${k('Next 30 days', usd(fc30), 'forecast, all stores')}
       ${next ? k('Next DistroKid Spotify', usd(next.amount), `${next.month}${next.complete ? '' : ' so far'}, ≈ ${next.expected}`) : ''}
       ${k('Earned all time', usd(earnedAll), Math.round(earnedAll / Math.max(1, spendAll) * 100) + '% of ad spend', earnedAll >= spendAll ? 'good' : 'bad')}
@@ -242,8 +263,9 @@
     const total = (d) => Object.values(ix.byDay[d] || {}).reduce((s, v) => s + v, 0);
     const hist = ix.days.slice(-HISTORY_DAYS).map((d) => ({ day: d, streams: total(d) }));
     const base = ix.days.slice(-28).map((d) => total(d));
-    const n = base.length, other = state.model.otherDaily;
-    if (n < 7) return { hist: hist.map((h) => ({ ...h, spotify: earn(h.streams), total: dayEarn(h.streams) })), future: [] };
+    const n = base.length, other = state.model.otherDaily, ytF = ytEarn(state.model.ytAvg);
+    const histOut = hist.map((h) => ({ ...h, spotify: earn(h.streams), youtube: ytEarn(ytViews(h.day)), total: dayEarn(h.streams, h.day) }));
+    if (n < 7) return { hist: histOut, future: [] };
     const xm = (n - 1) / 2, ym = base.reduce((s, v) => s + v, 0) / n;
     let num2 = 0, den = 0;
     base.forEach((v, i) => { num2 += (i - xm) * (v - ym); den += (i - xm) ** 2; });
@@ -255,10 +277,10 @@
     for (let k = 1; k <= FORECAST_DAYS; k++) {
       const raw = icpt + slope * (n - 1 + k);
       const s = Math.min(avg7 * 1.5, Math.max(avg7 * 0.5, raw));
-      future.push({ day: addDays(lastDay, k), streams: s, spotify: earn(s), total: earn(s) + other,
-        lo: earn(Math.max(0, s - sd)) + other, hi: earn(s + sd) + other });
+      future.push({ day: addDays(lastDay, k), streams: s, spotify: earn(s), youtube: ytF, total: earn(s) + ytF + other,
+        lo: earn(Math.max(0, s - sd)) + ytF + other, hi: earn(s + sd) + ytF + other });
     }
-    return { hist: hist.map((h) => ({ ...h, spotify: earn(h.streams), total: dayEarn(h.streams) })), future };
+    return { hist: histOut, future };
   }
 
   function forecastHtml(ix) {
@@ -276,7 +298,9 @@
     pts.forEach((p, i) => { if (i % step === 0 || i === pts.length - 1) svg += `<text x="${x(i)}" y="${H - 7}" text-anchor="middle" font-size="11" fill="rgba(255,255,255,.55)">${p.day.slice(5).replace('-', '/')}</text>`; });
     const poly = (top, bot, color, op) => `<polygon points="${top.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')} ${bot.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).reverse().join(' ')}" fill="${color}" fill-opacity="${op}"/>`;
     const h = fc.hist;
-    svg += poly(h.map((p) => p.spotify), h.map(() => 0), '#3d91f4', .75) + poly(h.map((p) => p.total), h.map((p) => p.spotify), '#a78bfa', .75);
+    svg += poly(h.map((p) => p.spotify), h.map(() => 0), '#3d91f4', .75) +
+      poly(h.map((p) => p.spotify + p.youtube), h.map((p) => p.spotify), '#ff4e45', .75) +
+      poly(h.map((p) => p.total), h.map((p) => p.spotify + p.youtube), '#a78bfa', .75);
     if (fc.future.length) {
       const off = hN - 1, f = [h[hN - 1], ...fc.future];
       const xf = (i) => x(off + i);
@@ -293,7 +317,7 @@
     state.fcGeo = { pts, W, PL, PR, x, hN };
     const sumH = h.reduce((s, p) => s + p.total, 0), sumF = fc.future.reduce((s, p) => s + p.total, 0);
     return `<div class="pb-legend"><span style="color:#fff;font-weight:600">Daily earnings: last ${hN} days ${usd(sumH)} · next ${fc.future.length} days ≈ ${usd(sumF)}</span>
-      <span><em style="background:#3d91f4"></em>Spotify</span><span><em style="background:#a78bfa"></em>YouTube &amp; other stores (avg)</span><span><em style="background:#facc15"></em>Forecast</span><span><em style="background:#1ed760"></em>Expected DistroKid posting</span></div>
+      <span><em style="background:#3d91f4"></em>Spotify</span><span><em style="background:#ff4e45"></em>YouTube (channel views)</span><span><em style="background:#a78bfa"></em>Other stores (avg)</span><span><em style="background:#facc15"></em>Forecast</span><span><em style="background:#1ed760"></em>Expected DistroKid posting</span></div>
       <div class="pb-chart pb-fc">${svg}<div class="pb-tip"></div></div>`;
   }
 
@@ -306,7 +330,7 @@
       const i = Math.max(0, Math.min(g.pts.length - 1, Math.round((vx - g.PL) / ((g.W - g.PL - g.PR) / Math.max(1, g.pts.length - 1)))));
       const p = g.pts[i];
       cur.setAttribute('x1', g.x(i)); cur.setAttribute('x2', g.x(i)); cur.setAttribute('visibility', 'visible');
-      tip.innerHTML = `<strong>${p.day}</strong>${i >= g.hN ? ' · forecast' : ''}<br>Total: <b>${usd(p.total, 2)}</b>${p.lo != null ? ` (${usd(p.lo)}–${usd(p.hi)})` : ''}<br>Spotify: ${usd(p.spotify, 2)} (${num(Math.round(p.streams))} streams)<br>YouTube &amp; other: ${usd(state.model.otherDaily, 2)}`;
+      tip.innerHTML = `<strong>${p.day}</strong>${i >= g.hN ? ' · forecast' : ''}<br>Total: <b>${usd(p.total, 2)}</b>${p.lo != null ? ` (${usd(p.lo)}–${usd(p.hi)})` : ''}<br>Spotify: ${usd(p.spotify, 2)} (${num(Math.round(p.streams))} streams)<br>YouTube: ${usd(p.youtube, 2)}${state.yt.byDay[p.day] != null ? ` (${num(state.yt.byDay[p.day])} views)` : ' (7-day average)'}<br>Other stores: ${usd(state.model.otherDaily, 2)}`;
       tip.style.display = 'block';
       const left = g.x(i) / g.W * r.width;
       tip.style.left = placeTip(left, tip.offsetWidth, r.width) + 'px';
@@ -330,7 +354,13 @@
     const m = state.dk.lastSpotifyMonth;
     const after = m ? addDays(m + '-01', 32).slice(0, 7) + '-01' : '0000';
     const daily = songDaily(r.slug);
-    const pending = earn(Object.entries(daily).filter(([d]) => d >= after).reduce((s, [, v]) => s + v, 0));
+    const pendingSpotify = earn(Object.entries(daily).filter(([d]) => d >= after).reduce((s, [, v]) => s + v, 0));
+    // YouTube z miesiecy, ktorych DistroKid jeszcze nie zaksiegowal (wyswietlenia filmow tej piosenki)
+    const ym = state.model.ytLastMonth;
+    const ytAfter = ym ? addDays(ym + '-01', 32).slice(0, 7) + '-01' : '9999';
+    const ytSong = state.yt.songDaily[r.slug] || {};
+    const pendingYt = ytEarn(Object.entries(ytSong).filter(([d]) => d >= ytAfter).reduce((s, [, v]) => s + v, 0));
+    const pending = pendingSpotify + pendingYt;
     return { total: paid + pending, paid, pending };
   }
 
@@ -386,7 +416,7 @@
     const ch = chartHtml(ix);
     const fcHtml = forecastHtml(ix);
     el.innerHTML = `${kpisHtml(ix)}<div class="pb-card">${fcHtml}</div><div class="pb-card">${ch.html}</div><div class="pb-card">${tableHtml(ix)}</div>
-      <p class="pb-foot">Earned = money DistroKid posted (all stores, from the uploaded results.csv) plus Spotify streams after the last posted Spotify month × $${state.model.rate.toFixed(2)} per 1,000${state.model.rateFrom ? ' (DistroKid Spotify ÷ S4A streams, ' + state.model.rateFrom.join(', ') + ')' : ' (default rate, no DistroKid file)'}. Daily earnings = Spotify streams × that rate + YouTube and other stores at ${usd(state.model.otherDaily)} a day (average of ${state.model.otherFrom ? state.model.otherFrom.join(', ') : '—'}). Forecast = trend of the last 28 days of streams. All versions of a song (Radio Edit, Original, Extended) count together. DistroKid pays about 57 days after the end of the month. Ad spend = all Meta campaigns on all ad accounts, PLN converted at the NBP rate; Meta keeps spend data for 37 months, so campaigns from 2022–2023 show no data. Payback date = first day cumulative earnings passed cumulative ad spend (only when the ads ran inside the 12-month daily history).</p>`;
+      <p class="pb-foot">Earned = money DistroKid posted (all stores, from the uploaded results.csv) plus Spotify streams after the last posted Spotify month × $${state.model.rate.toFixed(2)} per 1,000${state.model.rateFrom ? ' (DistroKid Spotify ÷ S4A streams, ' + state.model.rateFrom.join(', ') + ')' : ' (default rate, no DistroKid file)'}. Daily earnings = Spotify streams × that rate + YouTube channel views (YouTube Analytics) × $${state.model.ytRate.toFixed(2)} per 1,000${state.model.ytFrom ? ' (DistroKid YouTube ÷ channel views, ' + state.model.ytFrom.join(', ') + '; this rate swings a lot month to month and also covers Content ID on other channels)' : ''} + other stores at ${usd(state.model.otherDaily)} a day. Earned also adds YouTube views of each song after the last posted YouTube month. Forecast = trend of the last 28 days of streams. All versions of a song (Radio Edit, Original, Extended) count together. DistroKid pays about 57 days after the end of the month. Ad spend = all Meta campaigns on all ad accounts, PLN converted at the NBP rate; Meta keeps spend data for 37 months, so campaigns from 2022–2023 show no data. Payback date = first day cumulative earnings passed cumulative ad spend (only when the ads ran inside the 12-month daily history).</p>`;
     attachTip(el.querySelector('.pb-chart:not(.pb-fc)'), ix, ch.days, ch.geo, ch.slugs);
     attachForecastTip(el.querySelector('.pb-fc'));
     const more = el.querySelector('.pb-more');
@@ -398,13 +428,18 @@
     if (!el) return;
     try {
       const since = addDays(new Date().toISOString().slice(0, 10), -400);
-      const [streams, spend, songs, dkSong, dkPost] = await Promise.all([
+      const [streams, spend, songs, dkSong, dkPost, ytCh, ytSong] = await Promise.all([
         rows(`v_streams_daily?select=day,slug,streams&day=gte.${since}&order=day.asc,slug.asc`),
         rows(`v_spend_daily?select=slug,day,spend_usd&order=day.asc,slug.asc`),
         rows(`v_song_payback?select=*&order=slug.asc`),
         rows(`v_dk_song_month?select=slug,sale_month,store_group,earnings&order=slug.asc,sale_month.asc,store_group.asc`).catch(() => []),
         rows(`v_dk_postings?select=inserted,earnings,spotify&order=inserted.asc`).catch(() => []),
+        rows(`yt_channel_daily?select=day,views&order=day.asc`).catch(() => []),
+        rows(`v_yt_song_daily?select=slug,day,views&order=slug.asc,day.asc`).catch(() => []),
       ]);
+      const songDaily = {};
+      ytSong.forEach((r) => { (songDaily[r.slug] = songDaily[r.slug] || {})[r.day] = r.views; });
+      state.yt = { byDay: Object.fromEntries(ytCh.map((r) => [r.day, r.views])), songDaily };
       const bySong = {};
       let total = 0, lastSpotifyMonth = null;
       dkSong.forEach((r) => {

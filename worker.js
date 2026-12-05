@@ -50,6 +50,9 @@ const PROXY_RULES = {
   distrokid_imports: ["GET"],
   distrokid_sync_log: ["GET"],
   meta_spend_daily: ["GET"],
+  yt_channel_daily: ["GET"],
+  v_yt_song_daily: ["GET"],
+  yt_sync_log: ["GET"],
 };
 const PROXY_REQUEST_HEADERS = ["content-type", "range", "range-unit"];
 const PROXY_RESPONSE_HEADERS = ["content-type", "content-range"];
@@ -450,6 +453,7 @@ const REFRESH_STEPS = {
   catalog: ["s4a-sync", { catalog: true }],
   "dk-request": ["distrokid-sync", { action: "request" }],
   "dk-download": ["distrokid-sync", {}],
+  youtube: ["youtube-sync", {}],
 };
 
 async function handleRefresh(request, env, url) {
