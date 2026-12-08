@@ -398,25 +398,15 @@ function renderQlPanel(sessions) {
   el.innerHTML = adsetTableHtml(rows, 'QualifiedListen');
 }
 
-// Supabase/PostgREST zwraca maksymalnie 1000 wierszy na zapytanie, więc stronami.
-const PAGE_SIZE = 1000;
 
+// Kolumny uzywane przez panel (bez utm_source/medium/campaign i detail, mniej danych do pobrania).
+const EVENT_COLUMNS = 'id,created_at,event_type,country,device_type,in_app_browser,os,seconds,session_id,utm_content,utm_term';
+
+// Wszystkie zdarzenia wydania, strony po 1000 pobierane rownolegle (sbFetchAll w /stats-api.js).
 async function fetchAllEvents() {
-  const all = [];
-  let from = 0;
-  for (;;) {
-    const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/release_events?release_slug=eq.${encodeURIComponent(RELEASE_SLUG)}&select=*&order=created_at.desc`,
-      { headers: { 'apikey': SUPABASE_ANON_KEY, 'Range-Unit': 'items', 'Range': `${from}-${from + PAGE_SIZE - 1}` } }
-    );
-    if (!res.ok) throw new Error('Supabase request failed: ' + res.status);
-    const page = await res.json();
-    all.push(...page);
-    if (page.length < PAGE_SIZE) break;
-    from += PAGE_SIZE;
-    if (from > 500000) break;
-  }
-  return all;
+  const events = await sbFetchAll(`release_events?release_slug=eq.${encodeURIComponent(RELEASE_SLUG)}&select=${EVENT_COLUMNS}`);
+  // najnowsze pierwsze po czasie, jak wczesniej (id i czas roznia sie przy zdarzeniach z tej samej chwili)
+  return events.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
 }
 
 async function loadStats() {

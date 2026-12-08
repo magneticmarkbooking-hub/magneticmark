@@ -61,6 +61,8 @@ const PROXY_REQUEST_HEADERS = ["content-type", "range", "range-unit"];
 const PROXY_RESPONSE_HEADERS = ["content-type", "content-range"];
 // zapisy z paneli: upsert recznych statystyk w All Stats i polecenia przelacznika ad setow
 const PROXY_UPSERT_PREFER = "resolution=merge-duplicates,return=minimal";
+// odczyt z paneli: liczba wierszy w Content-Range, nic wiecej z Prefer nie przechodzi
+const PROXY_COUNT_PREFER = "count=exact";
 
 const NO_STORE = {
   "Cache-Control": "private, no-store",
@@ -369,6 +371,10 @@ async function handleSupabaseProxy(request, env, url) {
     if (value) headers.set(name, value);
   }
   if (request.method === "POST") headers.set("Prefer", PROXY_UPSERT_PREFER);
+  // panele pytaja o liczbe wierszy, zeby pobrac strony rownolegle (stats-api.js, sbFetchAll)
+  if (request.method === "GET" && request.headers.get("prefer") === PROXY_COUNT_PREFER) {
+    headers.set("Prefer", PROXY_COUNT_PREFER);
+  }
   headers.set("apikey", env.SUPABASE_SERVICE_KEY);
   // stary klucz service_role to JWT i wymaga tez naglowka Authorization; nowy sb_secret_ wystarcza w apikey
   if (env.SUPABASE_SERVICE_KEY.startsWith("eyJ")) {

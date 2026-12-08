@@ -191,40 +191,15 @@ function attachDailyTooltips(container) {
   });
 }
 
-// Supabase/PostgREST zwraca maksymalnie 1000 wierszy na jedno zapytanie.
-// Bez paginacji świeże (dzisiejsze) zdarzenia wypadają poza to okno, gdy
-// wydanie ma już ponad 1000 zdarzeń. Dlatego pobieramy je stronami po 1000
-// (nagłówek Range), aż dostaniemy niepełną stronę = koniec danych.
-const PAGE_SIZE = 1000;
 
+// Kolumny uzywane przez panel (bez utm_source/medium/campaign i detail, mniej danych do pobrania).
+const EVENT_COLUMNS = 'id,created_at,event_type,country,device_type,in_app_browser,os,seconds,session_id,utm_content,utm_term';
+
+// Wszystkie zdarzenia wydania, strony po 1000 pobierane rownolegle (sbFetchAll w /stats-api.js).
 async function fetchAllEvents() {
-  const all = [];
-  let from = 0;
-
-  for (;;) {
-    const to = from + PAGE_SIZE - 1;
-    const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/release_events?release_slug=eq.${encodeURIComponent(RELEASE_SLUG)}&select=*&order=created_at.desc`,
-      {
-        headers: {
-          'apikey': SUPABASE_ANON_KEY,
-          'Range-Unit': 'items',
-          'Range': `${from}-${to}`
-        }
-      }
-    );
-    if (!res.ok) throw new Error('Supabase request failed: ' + res.status);
-
-    const page = await res.json();
-    all.push(...page);
-
-    if (page.length < PAGE_SIZE) break; // ostatnia (niepełna) strona
-    from += PAGE_SIZE;
-
-    if (from > 500000) break; // bezpiecznik przeciw nieskończonej pętli
-  }
-
-  return all;
+  const events = await sbFetchAll(`release_events?release_slug=eq.${encodeURIComponent(RELEASE_SLUG)}&select=${EVENT_COLUMNS}`);
+  // najnowsze pierwsze po czasie, jak wczesniej (id i czas roznia sie przy zdarzeniach z tej samej chwili)
+  return events.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
 }
 
 async function loadStats() {

@@ -22,37 +22,11 @@ const BENCHMARK_STREAMS_28D = 155000;
 const BENCHMARK_SAVES_28D = 5500;
 const WINDOW_DAYS = 28;
 
-// Supabase/PostgREST zwraca maksymalnie 1000 wierszy na jedno zapytanie.
-// Bez paginacji świeże (dzisiejsze) zdarzenia wypadają poza to okno, gdy
-// wydanie ma już ponad 1000 zdarzeń. Pobieramy więc stronami po 1000
-// (nagłówek Range), aż dostaniemy niepełną stronę = koniec danych.
-const PAGE_SIZE = 1000;
-
+// Supabase oddaje najwyzej 1000 wierszy na zapytanie. Strony pobiera rownolegle
+// sbFetchAll z /stats-api.js (wczesniej jedna po drugiej, kilka sekund na wydanie).
 async function fetchAllRows(baseUrl) {
-  const all = [];
-  let from = 0;
-
-  for (;;) {
-    const to = from + PAGE_SIZE - 1;
-    const res = await fetch(baseUrl, {
-      headers: {
-        'apikey': SUPABASE_ANON_KEY,
-        'Range-Unit': 'items',
-        'Range': `${from}-${to}`
-      }
-    });
-    if (!res.ok) throw new Error('Supabase fetch failed: ' + res.status);
-
-    const page = await res.json();
-    all.push(...page);
-
-    if (page.length < PAGE_SIZE) break; // ostatnia (niepełna) strona
-    from += PAGE_SIZE;
-
-    if (from > 500000) break; // bezpiecznik przeciw nieskończonej pętli
-  }
-
-  return all;
+  const query = baseUrl.replace(`${SUPABASE_URL}/rest/v1/`, '').replace(/&order=[^&]*/, '');
+  return sbFetchAll(query);
 }
 
 async function loadReleases() {
