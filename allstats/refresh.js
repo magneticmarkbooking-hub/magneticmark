@@ -4,7 +4,9 @@
    (zlecenie raportu, potem czekanie na gotowy plik i import). Po zakonczeniu panel sie przeladowuje.
    Pod przyciskiem: kiedy ostatnio odswiezylo sie kazde zrodlo (takze automatycznie z crona). */
 (function () {
-  const CATALOG_ROUNDS = 8;        // 57 utworow katalogu / 8 na porcje
+  const CATALOG_BATCH = 8;         // utworow katalogu na jedna porcje (s4a-sync, CATALOG_BATCH)
+  const CATALOG_FRESH_H = 6;       // utwory odswiezone w tylu godzinach pomijamy (S4A ma dane raz na dzien)
+  const DK_FRESH_H = 24;           // raport DistroKid zamawiamy tylko, gdy ostatni import jest starszy
   const DK_POLL_TRIES = 10;        // ile razy sprawdzac, czy raport DistroKid jest gotowy
   const DK_POLL_MS = 15000;
 
@@ -76,6 +78,11 @@
   }
 
   async function runDistrokid() {
+    // swiezy import: bez zamawiania raportu (DistroKid ksieguje glownie raz w miesiacu, zamowienie i czekanie trwa do 2,5 min)
+    const imp = (await api('distrokid_imports?select=created_at&order=id.desc&limit=1'))[0];
+    if (imp && Date.now() - new Date(imp.created_at).getTime() < DK_FRESH_H * 3600000) {
+      return `up to date, imported ${ago(imp.created_at)}`;
+    }
     setStep('dk', 'requesting report…', 10, 'run');
     const req = await step('dk-request');
     if (req.error) throw new Error(req.error);
@@ -95,20 +102,33 @@
       ['meta', async () => { setStep('meta', 'updating…', 40, 'run'); const r = await step('meta'); if (!r.ok && r.error) throw new Error(r.error); return r.rows ? `${r.rows} days, $${r.spent_usd ?? 0} since ${r.since || 'start'} (${r.campaigns} campaigns)` : `no ad spend since ${r.since || 'start'} (${r.campaigns ?? 0} campaigns checked)`; }],
       ['s4a', async () => { setStep('s4a', 'updating releases…', 40, 'run'); const r = await step('s4a'); if (!r.ok) throw new Error(r.error || (r.failed || []).join('; ')); return `${r.tracks} releases, ${r.rows} days`; }],
       ['catalog', async () => {
+        // tylko utwory nieodswiezone od CATALOG_FRESH_H godzin (cron robi caly katalog dwa razy dziennie)
+        // lista utworow przez worker; gdy sie nie uda, caly katalog jak wczesniej (8 porcji)
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/s4a_tracks?active=eq.true&kind=eq.catalog&select=track_id,synced_at`, { headers: { apikey: SUPABASE_ANON_KEY } }).catch(() => null);
+        const all = res && res.ok ? await res.json() : null;
+        const cutoff = Date.now() - CATALOG_FRESH_H * 3600000;
+        const stale = all ? all.filter((t) => !t.synced_at || new Date(t.synced_at).getTime() < cutoff) : Array(CATALOG_BATCH * 8).fill(0);
+        const rounds = Math.ceil(stale.length / CATALOG_BATCH);
+        if (!rounds) return `up to date (all ${all.length} songs synced in the last ${CATALOG_FRESH_H} h)`;
         let rows = 0;
-        for (let i = 1; i <= CATALOG_ROUNDS; i++) {
-          setStep('catalog', `batch ${i}/${CATALOG_ROUNDS}…`, (i - 1) / CATALOG_ROUNDS * 100, 'run');
+        for (let i = 1; i <= rounds; i++) {
+          setStep('catalog', `batch ${i}/${rounds}…`, (i - 1) / rounds * 100, 'run');
           const r = await step('catalog');
           rows += r.rows || 0;
+          if (!r.ok) throw new Error((r.failed || []).join('; ') || r.error || 'failed');
         }
-        return `${rows} days in ${CATALOG_ROUNDS} batches`;
+        return `${stale.length} songs, ${rows} days in ${rounds} batches`;
       }],
       ['youtube', async () => { setStep('youtube', 'updating…', 40, 'run'); const r = await step('youtube'); if (!r.ok) throw new Error(r.error || 'failed'); return `${r.videos} videos, ${r.rows} days`; }],
       ['dk', runDistrokid],
     ];
-    for (const [id, fn] of tasks) {
-      try { setStep(id, 'done: ' + await fn(), 100); } catch (err) { setStep(id, 'error: ' + err.message, 100, 'err'); }
-    }
+    // zrodla rownolegle; Spotify i katalog po kolei, bo dziela limit zapytan S4A (http 429)
+    const fns = Object.fromEntries(tasks);
+    const runOne = async (id) => {
+      try { setStep(id, 'done: ' + await fns[id](), 100); } catch (err) { setStep(id, 'error: ' + err.message, 100, 'err'); }
+    };
+    const lanes = [['meta'], ['s4a', 'catalog'], ['youtube'], ['dk']];
+    await Promise.all(lanes.map(async (lane) => { for (const id of lane) await runOne(id); }));
     btn.disabled = false;
     btn.textContent = 'Update data';
     document.dispatchEvent(new Event('mm-distrokid-imported'));   // przeladowuje panel Earnings & payback
