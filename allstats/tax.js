@@ -90,7 +90,7 @@
     if (!m || !m.pending || !m.pending.length) return null;
     const p = m.pending[0];
     const arrive = addBusinessDays(addDays(p.expected, 2), BANK_DAYS + 3);
-    const yt30 = (m.ytRate || 0) * (m.ytAvg || 0) / 1000 * 30;   // YouTube i reszta ksieguja sie co miesiac obok Spotify
+    const yt30 = (m.ytDaily || 0) * 30;   // YouTube i reszta ksieguja sie co miesiac obok Spotify (dzienna srednia z DistroKid)
     return { amount: p.amount + yt30 + (m.otherDaily || 0) * 30, month: p.month, posted: p.expected, arrive };
   }
 
