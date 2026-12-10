@@ -257,8 +257,10 @@
     box.querySelector('.pb-hit').addEventListener('mouseleave', () => { tip.style.display = 'none'; cur.setAttribute('visibility', 'hidden'); });
   }
 
-  // Prognoza: trend liniowy streamow z ostatnich 28 dni (calego katalogu), od dnia po ostatnich danych S4A,
-  // ograniczony do 50-150% sredniej z 7 dni; pasmo = odchylenie reszt. YouTube i reszta jako srednia dzienna.
+  // Prognoza: srednia dzienna streamow z ostatnich 7 dni (calego katalogu), od dnia po ostatnich danych S4A;
+  // pasmo = odchylenie dni od trendu z 28 dni. YouTube i reszta jako srednia dzienna.
+  // 2026-12-10: wczesniej trend liniowy z 28 dni. Test wsteczny styczen-listopad 2026 (suma 30 dni):
+  // trend mylil sie srednio o 28,6%, srednia z 7 dni o 18,7% (od sierpnia 12,2%), wiec zostaje srednia.
   function forecastSeries(ix) {
     const total = (d) => Object.values(ix.byDay[d] || {}).reduce((s, v) => s + v, 0);
     const hist = ix.days.slice(-HISTORY_DAYS).map((d) => ({ day: d, streams: total(d) }));
@@ -275,8 +277,7 @@
     const lastDay = ix.days[ix.days.length - 1];
     const future = [];
     for (let k = 1; k <= FORECAST_DAYS; k++) {
-      const raw = icpt + slope * (n - 1 + k);
-      const s = Math.min(avg7 * 1.5, Math.max(avg7 * 0.5, raw));
+      const s = avg7;
       future.push({ day: addDays(lastDay, k), streams: s, spotify: earn(s), youtube: ytF, total: earn(s) + ytF + other,
         lo: earn(Math.max(0, s - sd)) + ytF + other, hi: earn(s + sd) + ytF + other });
     }
@@ -417,7 +418,7 @@
     const fcHtml = forecastHtml(ix);
     el.style.minHeight = '';   // zdejmuje rezerwacje miejsca z czasu ladowania
     el.innerHTML = `${kpisHtml(ix)}<div class="pb-card">${fcHtml}</div><div class="pb-card">${ch.html}</div><div class="pb-card">${tableHtml(ix)}</div>
-      <p class="pb-foot">Earned = money DistroKid posted (all stores, from the uploaded results.csv) plus Spotify streams after the last posted Spotify month × $${state.model.rate.toFixed(2)} per 1,000${state.model.rateFrom ? ' (DistroKid Spotify ÷ S4A streams, ' + state.model.rateFrom.join(', ') + ')' : ' (default rate, no DistroKid file)'}. Daily earnings = Spotify streams × that rate + YouTube channel views (YouTube Analytics) × $${state.model.ytRate.toFixed(2)} per 1,000${state.model.ytFrom ? ' (DistroKid YouTube ÷ channel views, ' + state.model.ytFrom.join(', ') + '; this rate swings a lot month to month and also covers Content ID on other channels)' : ''} + other stores at ${usd(state.model.otherDaily)} a day. Earned also adds YouTube views of each song after the last posted YouTube month. Forecast = trend of the last 28 days of streams. All versions of a song (Radio Edit, Original, Extended) count together. DistroKid pays about 57 days after the end of the month. Ad spend = all Meta campaigns on all ad accounts, PLN converted at the NBP rate; Meta keeps spend data for 37 months, so campaigns from 2022–2023 show no data. Payback date = first day cumulative earnings passed cumulative ad spend (only when the ads ran inside the 12-month daily history).</p>`;
+      <p class="pb-foot">Earned = money DistroKid posted (all stores, from the uploaded results.csv) plus Spotify streams after the last posted Spotify month × $${state.model.rate.toFixed(2)} per 1,000${state.model.rateFrom ? ' (DistroKid Spotify ÷ S4A streams, ' + state.model.rateFrom.join(', ') + ')' : ' (default rate, no DistroKid file)'}. Daily earnings = Spotify streams × that rate + YouTube channel views (YouTube Analytics) × $${state.model.ytRate.toFixed(2)} per 1,000${state.model.ytFrom ? ' (DistroKid YouTube ÷ channel views, ' + state.model.ytFrom.join(', ') + '; this rate swings a lot month to month and also covers Content ID on other channels)' : ''} + other stores at ${usd(state.model.otherDaily)} a day. Earned also adds YouTube views of each song after the last posted YouTube month. Forecast = average daily streams of the last 7 days (back-tested on 2026: off by 19% on average over 30 days, a 28-day trend was off by 29%). All versions of a song (Radio Edit, Original, Extended) count together. DistroKid pays about 57 days after the end of the month. Ad spend = all Meta campaigns on all ad accounts, PLN converted at the NBP rate; Meta keeps spend data for 37 months, so campaigns from 2022–2023 show no data. Payback date = first day cumulative earnings passed cumulative ad spend (only when the ads ran inside the 12-month daily history).</p>`;
     attachTip(el.querySelector('.pb-chart:not(.pb-fc)'), ix, ch.days, ch.geo, ch.slugs);
     attachForecastTip(el.querySelector('.pb-fc'));
     const more = el.querySelector('.pb-more');

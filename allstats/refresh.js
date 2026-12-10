@@ -59,14 +59,15 @@
   // Kiedy ostatnio odswiezylo sie kazde zrodlo (tez z automatu).
   async function showLast() {
     const [meta, s4a, dkLog, dkImp, yt] = await Promise.all([
-      api('meta_spend_daily?select=updated_at&order=updated_at.desc&limit=1'),
+      api('meta_sync_log?select=ok,message,created_at&order=id.desc&limit=1'),
       api('s4a_sync_log?select=ok,message,created_at&order=id.desc&limit=1'),
       api('distrokid_sync_log?select=ok,message,created_at&order=id.desc&limit=1'),
       api('distrokid_imports?select=created_at,last_inserted,source&order=id.desc&limit=1'),
       api('yt_sync_log?select=ok,message,created_at&order=id.desc&limit=1'),
     ]);
     setStep('youtube', yt[0] ? `${yt[0].ok ? 'updated' : 'error'} ${ago(yt[0].created_at)}` : 'never', 100, yt[0] && !yt[0].ok ? 'err' : '');
-    setStep('meta', 'updated ' + ago(meta[0] && meta[0].updated_at), 100);
+    // dziennik Mety: kazdy przebieg (cron co godzine i przycisk), takze gdy nic nie wydano
+    setStep('meta', meta[0] ? `${meta[0].ok ? 'checked' : 'error'} ${ago(meta[0].created_at)} · ${meta[0].message}` : 'never', 100, meta[0] && !meta[0].ok ? 'err' : '');
     setStep('s4a', s4a[0] ? `${s4a[0].ok ? 'updated' : 'error'} ${ago(s4a[0].created_at)}` : 'never', 100, s4a[0] && !s4a[0].ok ? 'err' : '');
     setStep('catalog', 'every 10 min at 6–7 and 14–15 UTC', 100);
     const imp = dkImp[0], log = dkLog[0];
@@ -91,7 +92,7 @@
   async function run(btn) {
     btn.disabled = true;
     const tasks = [
-      ['meta', async () => { setStep('meta', 'updating…', 40, 'run'); const r = await step('meta'); if (!r.ok && r.error) throw new Error(r.error); return `${r.rows ?? 0} days from ${r.campaigns ?? 0} campaigns`; }],
+      ['meta', async () => { setStep('meta', 'updating…', 40, 'run'); const r = await step('meta'); if (!r.ok && r.error) throw new Error(r.error); return r.rows ? `${r.rows} days, $${r.spent_usd ?? 0} since ${r.since || 'start'} (${r.campaigns} campaigns)` : `no ad spend since ${r.since || 'start'} (${r.campaigns ?? 0} campaigns checked)`; }],
       ['s4a', async () => { setStep('s4a', 'updating releases…', 40, 'run'); const r = await step('s4a'); if (!r.ok) throw new Error(r.error || (r.failed || []).join('; ')); return `${r.tracks} releases, ${r.rows} days`; }],
       ['catalog', async () => {
         let rows = 0;

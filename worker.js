@@ -50,6 +50,8 @@ const PROXY_RULES = {
   distrokid_imports: ["GET"],
   distrokid_sync_log: ["GET"],
   meta_spend_daily: ["GET"],
+  // dziennik przebiegow meta-spend-sync (2026-12-10): kiedy Meta byla ostatnio sprawdzona
+  meta_sync_log: ["GET"],
   yt_channel_daily: ["GET"],
   v_yt_song_daily: ["GET"],
   yt_sync_log: ["GET"],
