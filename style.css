@@ -284,8 +284,16 @@ a { text-decoration: none; color: inherit; }
   color: #fff;
   line-height: 1;
 }
+/* Szerokość liczby nie wpływa na układ, więc podczas liczenia nic nie skacze */
+.stat-counter {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  width: 0;
+  min-width: 100%;
+  white-space: nowrap;
+}
 .stat-value { font-variant-numeric: tabular-nums; }
-.stat-unit { font-size: 0.68em; }
 .stat-label {
   display: block;
   font-size: 11px;
@@ -433,19 +441,30 @@ section {
   font-size: 15px;
 }
 .bio-achievements {
-  margin: 2rem 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+  margin: 1.8rem 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid rgba(123,47,255,0.25);
 }
 .achievement {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  font-size: 14px;
-  color: rgba(255,255,255,0.85);
+  position: relative;
+  padding: 0.7rem 0 0.7rem 1.4rem;
+  border-bottom: 1px solid rgba(123,47,255,0.25);
+  color: var(--white);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.45;
 }
-.ach-icon { font-size: 18px; }
+.achievement::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 1.2rem;
+  width: 8px;
+  height: 8px;
+  background: var(--gradient);
+  transform: rotate(45deg);
+}
 .bio-genres {
   display: flex;
   flex-wrap: wrap;

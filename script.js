@@ -151,22 +151,30 @@ let countersStarted = false;
 const COUNTER_DURATION_MS = 2200;
 const COUNTER_DELAY_MS = 300;
 
-// Cele są w milionach. Przy małych (1 mln) liczymy co 0,1, żeby ruch było widać;
-// jednostka (mln, M, Mio.) stoi w osobnym elemencie i tłumaczy ją setLang.
-function formatCounter(value, target) {
-  if (value >= target) return String(target);
-  if (target >= 10) return String(Math.floor(value));
-  const text = (Math.floor(value * 10) / 10).toFixed(1);
-  return currentLang === 'en' ? text : text.replace('.', ',');
+// Cele są w milionach. Licznik leci tysiącami i dopiero na końcu staje na milionach
+// (Marek, 2026-12-16). Końcową jednostkę trzymają atrybuty data-pl/en/de.
+const THOUSANDS = { pl: '\u00a0TYS.', en: 'K', de: '\u00a0TSD.' };
+const NUMBER_LOCALES = { pl: 'pl-PL', en: 'en-US', de: 'de-DE' };
+
+function showCounter(el, progress) {
+  const unit = el.nextElementSibling;
+  const target = Number(el.dataset.target);
+  if (progress >= 1) {
+    el.textContent = String(target);
+    unit.textContent = unit.getAttribute('data-' + currentLang);
+    return;
+  }
+  const eased = 1 - Math.pow(1 - progress, 2);
+  const thousands = Math.floor(eased * target * 1000);
+  el.textContent = thousands.toLocaleString(NUMBER_LOCALES[currentLang]);
+  unit.textContent = THOUSANDS[currentLang];
 }
 
 function animateCounter(el) {
-  const target = Number(el.dataset.target);
   const startTime = performance.now();
   function update(now) {
-    const progress = Math.min((now - startTime) / COUNTER_DURATION_MS, 1);
-    const eased = 1 - Math.pow(1 - progress, 2);
-    el.textContent = formatCounter(progress === 1 ? target : eased * target, target);
+    const progress = Math.max(0, Math.min((now - startTime) / COUNTER_DURATION_MS, 1));
+    showCounter(el, progress);
     if (progress < 1) requestAnimationFrame(update);
   }
   requestAnimationFrame(update);
@@ -175,9 +183,10 @@ function animateCounter(el) {
 // W HTML są prawdziwe liczby (dla botów i bez JavaScriptu), animacja startuje od zera
 const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const counters = Array.from(document.querySelectorAll('.stat-value'));
-if (!prefersReducedMotion) {
-  counters.forEach(el => { el.textContent = '0'; });
+function resetCounters() {
+  if (!prefersReducedMotion) counters.forEach(el => showCounter(el, 0));
 }
+resetCounters();
 
 function startCounters() {
   if (countersStarted || prefersReducedMotion) return;
@@ -513,6 +522,7 @@ async function submitBooking(e) {
 
 document.addEventListener('DOMContentLoaded', () => {
   setLang(currentLang);
+  resetCounters(); // setLang wpisuje końcową jednostkę, a licznik zaczyna od tysięcy
   rememberFirstLang();
   document.body.classList.add('locked');
   fillMissingLists().catch(e => console.error('Listy na stronie:', e));
