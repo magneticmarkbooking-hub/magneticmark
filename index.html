@@ -3,35 +3,48 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>MagneticMark</title>
-<meta name="description" content="MagneticMark – polski DJ, producent muzyczny i instrumentalista. Big Room, Hardstyle, Peak Time Techno. 500K+ słuchaczy miesięcznie, 15M+ odtworzeń. Booking: management@magneticmarkdj.com">
+<script>
+// Wybrany wczesniej jezyk: ze strony glownej od razu na /en/ albo /de/
+try {
+  var savedLang = localStorage.getItem('mm-lang');
+  if (location.pathname === '/' && (savedLang === 'en' || savedLang === 'de')) {
+    location.replace('/' + savedLang + '/' + location.search + location.hash);
+  }
+} catch (e) {}
+</script>
+<title data-pl="MagneticMark" data-en="MagneticMark | DJ and Producer" data-de="MagneticMark | DJ und Produzent">MagneticMark</title>
+<meta name="description" data-pl-content="MagneticMark, polski DJ, producent muzyczny i instrumentalista. Big Room, Hardstyle, Peak Time Techno i live trąbka. Ponad 1 mln słuchaczy miesięcznie i 25 mln odtworzeń. Booking: management@magneticmarkdj.com" data-en-content="MagneticMark, Polish DJ, music producer and trumpeter. Big Room, Hardstyle, Peak Time Techno with live trumpet. Over 1M monthly listeners and 25M streams. Booking: management@magneticmarkdj.com" data-de-content="MagneticMark, polnischer DJ, Musikproduzent und Trompeter. Big Room, Hardstyle, Peak Time Techno mit Live-Trompete. Über 1 Mio. monatliche Hörer und 25 Mio. Streams. Booking: management@magneticmarkdj.com" content="MagneticMark, polski DJ, producent muzyczny i instrumentalista. Big Room, Hardstyle, Peak Time Techno i live trąbka. Ponad 1 mln słuchaczy miesięcznie i 25 mln odtworzeń. Booking: management@magneticmarkdj.com">
 <meta name="keywords" content="MagneticMark, DJ, Producer, Hardstyle, Big Room, Techno, Peak Time Techno, Polska, trąbka, trumpet, booking, Marek Bodynek, magneticmarkdj, polski DJ, DJ Opole, DJ Śląsk">
 <meta name="author" content="MagneticMark">
 <meta name="robots" content="index, follow">
 <link rel="canonical" href="https://magneticmarkdj.com/">
+<link rel="alternate" hreflang="pl" href="https://magneticmarkdj.com/">
+<link rel="alternate" hreflang="en" href="https://magneticmarkdj.com/en/">
+<link rel="alternate" hreflang="de" href="https://magneticmarkdj.com/de/">
+<link rel="alternate" hreflang="x-default" href="https://magneticmarkdj.com/en/">
 
 <!-- Favicon -->
-<link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
-<link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
-<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="512x512" href="favicon-512.png">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="/favicon-512.png">
 <meta name="theme-color" content="#0a0015">
 
 <!-- Open Graph -->
 <meta property="og:title" content="MagneticMark – DJ & Producer">
-<meta property="og:description" content="Polski DJ, producent muzyczny i instrumentalista. Big Room, Hardstyle, Peak Time Techno. 500K+ monthly listeners on Spotify.">
+<meta property="og:description" data-pl-content="Polski DJ, producent muzyczny i instrumentalista. Big Room, Hardstyle, Peak Time Techno. Ponad 1 mln słuchaczy miesięcznie." data-en-content="Polish DJ, music producer and trumpeter. Big Room, Hardstyle, Peak Time Techno. Over 1M monthly listeners." data-de-content="Polnischer DJ, Musikproduzent und Trompeter. Big Room, Hardstyle, Peak Time Techno. Über 1 Mio. monatliche Hörer." content="Polski DJ, producent muzyczny i instrumentalista. Big Room, Hardstyle, Peak Time Techno. Ponad 1 mln słuchaczy miesięcznie.">
 <meta property="og:type" content="profile">
 <meta property="og:url" content="https://magneticmarkdj.com">
 <meta property="og:image" content="https://magneticmarkdj.com/images/og.jpg">
-<meta property="og:locale" content="pl_PL">
-<meta property="og:locale:alternate" content="en_US">
+<meta property="og:locale" data-pl-content="pl_PL" data-en-content="en_US" data-de-content="de_DE" content="pl_PL">
+<meta property="og:locale:alternate" data-pl-content="en_US" data-en-content="pl_PL" data-de-content="en_US" content="en_US">
 <meta property="og:site_name" content="MagneticMark">
 
 <!-- Twitter Card -->
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="MagneticMark – DJ & Producer">
-<meta name="twitter:description" content="Polish DJ & trumpet player. Big Room, Hardstyle, Techno. 500K+ monthly listeners on Spotify.">
+<meta name="twitter:description" data-pl-content="Polski DJ, producent muzyczny i instrumentalista. Big Room, Hardstyle, Peak Time Techno. Ponad 1 mln słuchaczy miesięcznie." data-en-content="Polish DJ, music producer and trumpeter. Big Room, Hardstyle, Peak Time Techno. Over 1M monthly listeners." data-de-content="Polnischer DJ, Musikproduzent und Trompeter. Big Room, Hardstyle, Peak Time Techno. Über 1 Mio. monatliche Hörer." content="Polski DJ, producent muzyczny i instrumentalista. Big Room, Hardstyle, Peak Time Techno. Ponad 1 mln słuchaczy miesięcznie.">
 <meta name="twitter:image" content="https://magneticmarkdj.com/images/og.jpg">
 
 <!-- Schema.org – WebSite (site name in Google) -->
@@ -45,13 +58,14 @@
 </script>
 
 <!-- Schema.org – MusicGroup -->
-<script type="application/ld+json">
+<script type="application/ld+json" id="ld-artist" data-en-description="MagneticMark, Polish DJ, music producer and trumpeter. Big Room, Hardstyle, Peak Time Techno with live trumpet. Over 1M monthly listeners and 25M streams. Booking: management@magneticmarkdj.com" data-de-description="MagneticMark, polnischer DJ, Musikproduzent und Trompeter. Big Room, Hardstyle, Peak Time Techno mit Live-Trompete. Über 1 Mio. monatliche Hörer und 25 Mio. Streams. Booking: management@magneticmarkdj.com">
 {
   "@context": "https://schema.org",
   "@type": "MusicGroup",
+  "@id": "https://magneticmarkdj.com/#artist",
   "name": "MagneticMark",
   "alternateName": ["Marek Bodynek", "Magnetic Mark", "DJ MagneticMark"],
-  "description": "MagneticMark – polski DJ, producent muzyczny i instrumentalista. Big Room, Hardstyle i Peak Time Techno. 500K+ słuchaczy miesięcznie na Spotify, 15M+ odtworzeń. Znak rozpoznawczy: live trąbka.",
+  "description": "MagneticMark, polski DJ, producent muzyczny i instrumentalista. Big Room, Hardstyle, Peak Time Techno i live trąbka. Ponad 1 mln słuchaczy miesięcznie i 25 mln odtworzeń. Booking: management@magneticmarkdj.com",
   "url": "https://magneticmarkdj.com",
   "image": "https://magneticmarkdj.com/images/og.jpg",
   "logo": "https://magneticmarkdj.com/images/logo-white.webp",
@@ -105,62 +119,27 @@
 }
 </script>
 
-<!-- Schema.org – nadchodzące koncerty -->
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "MusicEvent",
-  "name": "MagneticMark @ Red One Festival",
-  "startDate": "2026-08-14",
-  "eventStatus": "https://schema.org/EventScheduled",
-  "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
-  "location": {
-    "@type": "Place",
-    "name": "Kotulin",
-    "address": {
-      "@type": "PostalAddress",
-      "addressLocality": "Kotulin",
-      "addressCountry": "PL"
-    }
-  },
-  "performer": {
-    "@type": "MusicGroup",
-    "name": "MagneticMark",
-    "url": "https://magneticmarkdj.com/"
-  },
-  "organizer": {
-    "@type": "Organization",
-    "name": "Red One Festival"
-  },
-  "image": "https://magneticmarkdj.com/images/og.jpg",
-  "description": "Występ MagneticMark – DJ set Big Room / Hardstyle / Peak Time Techno z żywą trąbką.",
-  "offers": {
-    "@type": "Offer",
-    "url": "https://redonefestival.pl/bilety/",
-    "availability": "https://schema.org/InStock"
-  }
-}
-</script>
+<!-- Wydania i nadchodzące eventy dopisuje do danych strukturalnych homepage.js (tracks.json, events.json) -->
 
 
 <!-- Meta Pixel: ladowany dopiero po zgodzie, przez cookies.js.
      Snippet i znacznik <noscript> celowo usuniete z <head> -
      odpalaly sie natychmiast, przed jakakolwiek zgoda.
      ID Pixela siedzi teraz w cookies.js (stala PIXEL_ID). -->
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="cookies.css">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/cookies.css">
 <link rel="stylesheet" href="/fonts.css">
 
 <!-- PRELOAD -->
-<link rel="preload" href="images/hero-1920.webp" as="image" fetchpriority="high" media="(min-width:769px)">
-<link rel="preload" href="images/hero-1080.webp" as="image" fetchpriority="high" media="(max-width:768px)">
-<link rel="preload" href="images/logo-white.webp" as="image">
+<link rel="preload" href="/images/hero-1920.webp" as="image" fetchpriority="high" media="(min-width:769px)">
+<link rel="preload" href="/images/hero-1080.webp" as="image" fetchpriority="high" media="(max-width:768px)">
+<link rel="preload" href="/images/logo-white.webp" as="image">
 </head>
 <body>
 
 <!-- AUDIO -->
 <audio id="bgAudio" loop preload="none">
-  <source src="sounds/intro.mp3" type="audio/mpeg">
+  <source src="/sounds/intro.mp3" type="audio/mpeg">
 </audio>
 
 <!-- INTRO OVERLAY -->
@@ -181,7 +160,7 @@
     <div class="iball iball-12"></div>
   </div>
   <div class="intro-inner">
-    <img src="images/logo-white.webp" width="500" height="281" alt="MagneticMark" class="intro-logo">
+    <img src="/images/logo-white.webp" width="500" height="281" alt="MagneticMark" class="intro-logo">
     <p class="intro-welcome" data-pl="WELCOME TO MY WORLD" data-de="WELCOME TO MY WORLD" data-en="WELCOME TO MY WORLD">WELCOME TO MY WORLD</p>
     <div class="intro-rings">
       <div class="intro-ring ring-1"></div>
@@ -203,7 +182,7 @@
 <nav id="navbar">
   <div class="nav-container">
     <a href="#hero" class="nav-logo">
-      <img src="images/logo-white.webp" width="500" height="281" alt="MagneticMark Logo" class="logo-img">
+      <img src="/images/logo-white.webp" width="500" height="281" alt="MagneticMark Logo" class="logo-img">
     </a>
     <ul class="nav-links" id="navLinks">
       <li><a href="#bio" data-pl="Bio" data-de="Bio" data-en="Bio">Bio</a></li>
@@ -225,9 +204,9 @@
       <div class="lang-dropdown" id="langDropdown">
         <button class="lang-toggle" id="langToggle">EN</button>
         <div class="lang-menu" id="langMenu">
-          <button class="lang-option" data-lang="pl">PL</button>
-          <button class="lang-option" data-lang="en">EN</button>
-          <button class="lang-option" data-lang="de">DE</button>
+          <a class="lang-option" data-lang="pl" href="/" hreflang="pl">PL</a>
+          <a class="lang-option" data-lang="en" href="/en/" hreflang="en">EN</a>
+          <a class="lang-option" data-lang="de" href="/de/" hreflang="de">DE</a>
         </div>
       </div>
       <button class="hamburger" id="hamburger" aria-label="Menu" aria-expanded="false">
@@ -240,31 +219,31 @@
 <!-- HERO -->
 <section id="hero">
   <div class="hero-bg">
-    <img src="images/hero-1920.webp" srcset="images/hero-1080.webp 1080w, images/hero-1920.webp 1920w" sizes="100vw" width="1920" height="864" alt="MagneticMark live performance" class="hero-img" fetchpriority="high" decoding="async">
+    <img src="/images/hero-1920.webp" srcset="/images/hero-1080.webp 1080w, /images/hero-1920.webp 1920w" sizes="100vw" width="1920" height="864" alt="MagneticMark live performance" class="hero-img" fetchpriority="high" decoding="async">
     <div class="hero-overlay"></div>
   </div>
   <div class="hero-content">
     <p class="hero-eyebrow" data-pl="DJ · Producent · Instrumentalista" data-de="DJ · Produzent · Instrumentalist" data-en="DJ · Producer · Instrumentalist">DJ · Producent · Instrumentalista</p>
     <div class="hero-logo-wrap">
-      <img src="images/logo-white.webp" width="500" height="281" alt="MagneticMark" class="hero-logo-img">
+      <img src="/images/logo-white.webp" width="500" height="281" alt="MagneticMark" class="hero-logo-img">
     </div>
-    <h1 class="sr-only">MagneticMark – polski DJ, producent muzyczny i trębacz z Opolszczyzny. Big Room, Hardstyle, Peak Time Techno.</h1>
+    <h1 class="sr-only" data-pl="MagneticMark, polski DJ, producent muzyczny i trębacz z Opolszczyzny. Big Room, Hardstyle, Peak Time Techno." data-en="MagneticMark, Polish DJ, music producer and trumpeter from the Opole region. Big Room, Hardstyle, Peak Time Techno." data-de="MagneticMark, polnischer DJ, Musikproduzent und Trompeter aus der Region Opole. Big Room, Hardstyle, Peak Time Techno.">MagneticMark, polski DJ, producent muzyczny i trębacz z Opolszczyzny. Big Room, Hardstyle, Peak Time Techno.</h1>
     <p class="hero-sub" data-pl="Big Room · Hardstyle · Peak Time Techno" data-de="Big Room · Hardstyle · Peak Time Techno" data-en="Big Room · Hardstyle · Peak Time Techno">Big Room · Hardstyle · Peak Time Techno</p>
     <div class="hero-stats">
       <div class="stat">
-        <span class="stat-num" data-target="500000" data-suffix="+" data-final="500K+">0+</span>
+        <span class="stat-num"><span class="stat-value" data-target="1">1</span><span class="stat-unit" data-pl="&nbsp;mln+" data-en="M+" data-de="&nbsp;Mio.+">&nbsp;mln+</span></span>
         <span class="stat-label" data-pl="Słuchaczy miesięcznie" data-de="Monatliche Hörer" data-en="Monthly listeners">Słuchaczy miesięcznie</span>
         <span class="stat-overall">overall</span>
       </div>
       <div class="stat-divider"></div>
       <div class="stat">
-        <span class="stat-num" data-target="15000000" data-suffix="+" data-final="15M+">0+</span>
+        <span class="stat-num"><span class="stat-value" data-target="25">25</span><span class="stat-unit" data-pl="&nbsp;mln+" data-en="M+" data-de="&nbsp;Mio.+">&nbsp;mln+</span></span>
         <span class="stat-label" data-pl="Odtworzeń" data-de="Streams gesamt" data-en="Total streams">Odtworzeń</span>
         <span class="stat-overall">overall</span>
       </div>
       <div class="stat-divider"></div>
       <div class="stat">
-        <span class="stat-num">🎺</span>
+        <span class="stat-num stat-trumpet">🎺</span>
         <span class="stat-label" data-pl="Live trąbka" data-de="Live Trompete" data-en="Live trumpet">Live trąbka</span>
       </div>
     </div>
@@ -284,7 +263,7 @@
     <div class="section-label" data-pl="O Artyście" data-de="Über den Künstler" data-en="About the Artist" aria-hidden="true">O Artyście</div>
     <div class="bio-grid">
       <div class="bio-image bio-image-bordered">
-        <img src="images/bio.webp" width="900" height="1352" alt="MagneticMark – Marek Bodynek, polski DJ i producent muzyczny z Opolszczyzny" loading="lazy" decoding="async">
+        <img src="/images/bio.webp" width="900" height="1352" alt="MagneticMark – Marek Bodynek, polski DJ i producent muzyczny z Opolszczyzny" loading="lazy" decoding="async">
         <div class="bio-image-accent"></div>
       </div>
       <div class="bio-text">
@@ -310,7 +289,7 @@
     <div class="section-label" data-pl="Muzyka" data-de="Musik" data-en="Music" aria-hidden="true">Muzyka</div>
     <h2 class="section-title" id="music-heading" data-pl="Najnowsze wydania" data-de="Neueste Releases" data-en="Latest releases">Najnowsze wydania</h2>
     <div class="tracks-grid" id="tracksGrid">
-      <!-- Loaded by script.js from tracks.json -->
+      <!-- Wypełnia worker (homepage.js) z tracks.json -->
     </div>
     <div class="music-platforms">
       <p data-pl="Słuchaj na" data-de="Anhören auf" data-en="Listen on">Słuchaj na</p>
@@ -375,7 +354,7 @@
     <div class="section-label" data-pl="Kalendarz" data-de="Kalender" data-en="Calendar" aria-hidden="true">Kalendarz</div>
     <h2 class="section-title" id="events-heading" data-pl="Nadchodzące eventy" data-de="Bevorstehende Events" data-en="Upcoming events">Nadchodzące eventy</h2>
     <div class="events-list" id="eventsList">
-      <!-- Loaded by script.js from events.json -->
+      <!-- Wypełnia worker (homepage.js) z events.json -->
     </div>
     <div class="events-empty" id="eventsEmpty" style="display:none;">
       <p data-pl="Brak nadchodzących eventów. Obserwuj social media po nowe daty!" data-de="Keine bevorstehenden Events. Folge den sozialen Medien für neue Termine!" data-en="No upcoming events. Follow on social media for new dates!">Brak nadchodzących eventów. Obserwuj social media po nowe daty!</p>
@@ -388,16 +367,30 @@
   <div class="container">
     <div class="section-label" data-pl="Galeria" data-de="Galerie" data-en="Gallery" aria-hidden="true">Galeria</div>
     <h2 class="section-title fade-in" id="gallery-heading" data-pl="Galeria" data-en="Gallery" data-de="Galerie">Galeria</h2>
-    <div class="gallery-grid">
-      <div class="gallery-item" onclick="openLightbox('images/15-full.webp')" role="button" tabindex="0"><img src="images/15-thumb.webp" data-full="images/15-full.webp" width="700" height="1052" alt="MagneticMark DJ set na żywo z trąbką – mainstage" loading="lazy" decoding="async"><div class="gallery-overlay"><div class="gallery-overlay-icon"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6M8 11h6"/></svg></div></div></div>
-      <div class="gallery-item" onclick="openLightbox('images/11-full.webp')" role="button" tabindex="0"><img src="images/11-thumb.webp" data-full="images/11-full.webp" width="700" height="1052" alt="MagneticMark przy konsolecie podczas występu – widok z boku" loading="lazy" decoding="async"><div class="gallery-overlay"><div class="gallery-overlay-icon"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6M8 11h6"/></svg></div></div></div>
-      <div class="gallery-item" onclick="openLightbox('images/7-full.webp')" role="button" tabindex="0"><img src="images/7-thumb.webp" data-full="images/7-full.webp" width="700" height="1052" alt="MagneticMark gra na trąbce podczas setu – zbliżenie" loading="lazy" decoding="async"><div class="gallery-overlay"><div class="gallery-overlay-icon"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6M8 11h6"/></svg></div></div></div>
-      <div class="gallery-item" onclick="openLightbox('images/6-full.webp')" role="button" tabindex="0"><img src="images/6-thumb.webp" data-full="images/6-full.webp" width="700" height="1052" alt="MagneticMark na scenie w świetle reflektorów – festiwal" loading="lazy" decoding="async"><div class="gallery-overlay"><div class="gallery-overlay-icon"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6M8 11h6"/></svg></div></div></div>
-      <div class="gallery-item" onclick="openLightbox('images/13-full.webp')" role="button" tabindex="0"><img src="images/13-thumb.webp" data-full="images/13-full.webp" width="700" height="466" alt="MagneticMark za gramofonami – nocny koncert elektroniczny" loading="lazy" decoding="async"><div class="gallery-overlay"><div class="gallery-overlay-icon"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6M8 11h6"/></svg></div></div></div>
-      <div class="gallery-item" onclick="openLightbox('images/14-full.webp')" role="button" tabindex="0"><img src="images/14-thumb.webp" data-full="images/14-full.webp" width="700" height="1052" alt="MagneticMark live – tłum i efekty świetlne na scenie" loading="lazy" decoding="async"><div class="gallery-overlay"><div class="gallery-overlay-icon"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6M8 11h6"/></svg></div></div></div>
-      <div class="gallery-item" onclick="openLightbox('images/5-full.webp')" role="button" tabindex="0"><img src="images/5-thumb.webp" data-full="images/5-full.webp" width="700" height="1052" alt="MagneticMark DJ set – energetyczny występ na mainstage" loading="lazy" decoding="async"><div class="gallery-overlay"><div class="gallery-overlay-icon"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6M8 11h6"/></svg></div></div></div>
-      <div class="gallery-item" onclick="openLightbox('images/12-full.webp')" role="button" tabindex="0"><img src="images/12-thumb.webp" data-full="images/12-full.webp" width="700" height="1052" alt="MagneticMark portret artystyczny – DJ i producent muzyczny" loading="lazy" decoding="async"><div class="gallery-overlay"><div class="gallery-overlay-icon"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6M8 11h6"/></svg></div></div></div>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="iconZoom" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M11 8v6M8 11h6"/></symbol></svg>
+    <div class="gallery-group">
+      <h3 class="gallery-group-title">MagneticMark</h3>
+      <div class="gallery-grid">
+        <button type="button" class="gallery-item"><img src="/images/gallery/portrait-leather-jacket-thumb.webp" data-full="/images/gallery/portrait-leather-jacket-full.webp" width="700" height="933" data-pl-alt="MagneticMark w czarnej kurtce z trąbką, portret" data-en-alt="MagneticMark in a black jacket with a trumpet, portrait" data-de-alt="MagneticMark in schwarzer Jacke mit Trompete, Porträt" alt="MagneticMark w czarnej kurtce z trąbką, portret" loading="lazy" decoding="async"><span class="gallery-overlay"><span class="gallery-overlay-icon"><svg aria-hidden="true"><use href="#iconZoom"/></svg></span></span></button>
+        <button type="button" class="gallery-item"><img src="/images/gallery/portrait-logo-back-thumb.webp" data-full="/images/gallery/portrait-logo-back-full.webp" width="700" height="933" data-pl-alt="MagneticMark tyłem w kurtce z logo, z trąbką w dłoni" data-en-alt="MagneticMark from behind in a logo jacket, trumpet in hand" data-de-alt="MagneticMark von hinten in einer Jacke mit Logo, Trompete in der Hand" alt="MagneticMark tyłem w kurtce z logo, z trąbką w dłoni" loading="lazy" decoding="async"><span class="gallery-overlay"><span class="gallery-overlay-icon"><svg aria-hidden="true"><use href="#iconZoom"/></svg></span></span></button>
+        <button type="button" class="gallery-item"><img src="/images/gallery/portrait-trumpet-chair-thumb.webp" data-full="/images/gallery/portrait-trumpet-chair-full.webp" width="700" height="933" data-pl-alt="MagneticMark gra na trąbce odchylony na krześle" data-en-alt="MagneticMark playing the trumpet while leaning back on a chair" data-de-alt="MagneticMark spielt Trompete, zurückgelehnt auf einem Stuhl" alt="MagneticMark gra na trąbce odchylony na krześle" loading="lazy" decoding="async"><span class="gallery-overlay"><span class="gallery-overlay-icon"><svg aria-hidden="true"><use href="#iconZoom"/></svg></span></span></button>
+        <button type="button" class="gallery-item"><img src="/images/gallery/portrait-white-outfit-thumb.webp" data-full="/images/gallery/portrait-white-outfit-full.webp" width="700" height="933" data-pl-alt="MagneticMark w białym stroju z trąbką na ramieniu" data-en-alt="MagneticMark in a white outfit with a trumpet on his shoulder" data-de-alt="MagneticMark in weißem Outfit mit Trompete auf der Schulter" alt="MagneticMark w białym stroju z trąbką na ramieniu" loading="lazy" decoding="async"><span class="gallery-overlay"><span class="gallery-overlay-icon"><svg aria-hidden="true"><use href="#iconZoom"/></svg></span></span></button>
+      </div>
     </div>
+    <div class="gallery-group">
+      <h3 class="gallery-group-title">Shows</h3>
+      <div class="gallery-grid gallery-grid-square">
+        <button type="button" class="gallery-item"><img src="/images/gallery/live-trumpet-led-wall-thumb.webp" data-full="/images/gallery/live-trumpet-led-wall-full.webp" width="700" height="700" data-pl-alt="MagneticMark gra na trąbce na tle ekranu LED" data-en-alt="MagneticMark playing the trumpet in front of an LED wall" data-de-alt="MagneticMark spielt Trompete vor einer LED-Wand" alt="MagneticMark gra na trąbce na tle ekranu LED" loading="lazy" decoding="async"><span class="gallery-overlay"><span class="gallery-overlay-icon"><svg aria-hidden="true"><use href="#iconZoom"/></svg></span></span></button>
+        <button type="button" class="gallery-item"><img src="/images/gallery/live-fireworks-red-one-thumb.webp" data-full="/images/gallery/live-fireworks-red-one-full.webp" width="700" height="700" data-pl-alt="MagneticMark z wyrzutnią iskier na scenie Red One Festival" data-en-alt="MagneticMark firing sparks on the Red One Festival stage" data-de-alt="MagneticMark mit Funkenregen auf der Bühne des Red One Festivals" alt="MagneticMark z wyrzutnią iskier na scenie Red One Festival" loading="lazy" decoding="async"><span class="gallery-overlay"><span class="gallery-overlay-icon"><svg aria-hidden="true"><use href="#iconZoom"/></svg></span></span></button>
+        <button type="button" class="gallery-item"><img src="/images/gallery/live-dancers-on-stage-thumb.webp" data-full="/images/gallery/live-dancers-on-stage-full.webp" width="700" height="700" data-pl-alt="MagneticMark za konsoletą, za nim tancerki" data-en-alt="MagneticMark behind the decks with dancers on stage" data-de-alt="MagneticMark am DJ-Pult mit Tänzerinnen auf der Bühne" alt="MagneticMark za konsoletą, za nim tancerki" loading="lazy" decoding="async"><span class="gallery-overlay"><span class="gallery-overlay-icon"><svg aria-hidden="true"><use href="#iconZoom"/></svg></span></span></button>
+        <button type="button" class="gallery-item"><img src="/images/gallery/live-smoke-main-stage-thumb.webp" data-full="/images/gallery/live-smoke-main-stage-full.webp" width="700" height="700" data-pl-alt="MagneticMark z kolorowym dymem na scenie głównej" data-en-alt="MagneticMark with coloured smoke on the main stage" data-de-alt="MagneticMark mit farbigem Rauch auf der Hauptbühne" alt="MagneticMark z kolorowym dymem na scenie głównej" loading="lazy" decoding="async"><span class="gallery-overlay"><span class="gallery-overlay-icon"><svg aria-hidden="true"><use href="#iconZoom"/></svg></span></span></button>
+        <button type="button" class="gallery-item"><img src="/images/gallery/live-behind-the-decks-thumb.webp" data-full="/images/gallery/live-behind-the-decks-full.webp" width="700" height="700" data-pl-alt="MagneticMark widziany zza konsolety, z ręką w górze nad publicznością" data-en-alt="MagneticMark seen from behind the decks, hand raised to the crowd" data-de-alt="MagneticMark von hinten am DJ-Pult, Hand über dem Publikum" alt="MagneticMark widziany zza konsolety, z ręką w górze nad publicznością" loading="lazy" decoding="async"><span class="gallery-overlay"><span class="gallery-overlay-icon"><svg aria-hidden="true"><use href="#iconZoom"/></svg></span></span></button>
+        <button type="button" class="gallery-item"><img src="/images/gallery/live-trumpet-and-decks-thumb.webp" data-full="/images/gallery/live-trumpet-and-decks-full.webp" width="700" height="700" data-pl-alt="MagneticMark gra na trąbce i miksuje jednocześnie" data-en-alt="MagneticMark playing the trumpet and mixing at the same time" data-de-alt="MagneticMark spielt Trompete und mixt gleichzeitig" alt="MagneticMark gra na trąbce i miksuje jednocześnie" loading="lazy" decoding="async"><span class="gallery-overlay"><span class="gallery-overlay-icon"><svg aria-hidden="true"><use href="#iconZoom"/></svg></span></span></button>
+        <button type="button" class="gallery-item"><img src="/images/gallery/live-hand-up-thumb.webp" data-full="/images/gallery/live-hand-up-full.webp" width="700" height="700" data-pl-alt="MagneticMark za konsoletą w czerwonym świetle" data-en-alt="MagneticMark behind the decks in red light" data-de-alt="MagneticMark am DJ-Pult in rotem Licht" alt="MagneticMark za konsoletą w czerwonym świetle" loading="lazy" decoding="async"><span class="gallery-overlay"><span class="gallery-overlay-icon"><svg aria-hidden="true"><use href="#iconZoom"/></svg></span></span></button>
+        <button type="button" class="gallery-item"><img src="/images/gallery/live-trumpet-open-air-thumb.webp" data-full="/images/gallery/live-trumpet-open-air-full.webp" width="700" height="700" data-pl-alt="MagneticMark gra na trąbce na plenerowej scenie" data-en-alt="MagneticMark playing the trumpet on an open air stage" data-de-alt="MagneticMark spielt Trompete auf einer Open-Air-Bühne" alt="MagneticMark gra na trąbce na plenerowej scenie" loading="lazy" decoding="async"><span class="gallery-overlay"><span class="gallery-overlay-icon"><svg aria-hidden="true"><use href="#iconZoom"/></svg></span></span></button>
+      </div>
+    </div>
+  </div>
 </section>
 
 
@@ -407,7 +400,7 @@
     <div class="section-label" data-pl="Media" data-de="Medien" data-en="Media" aria-hidden="true">Media</div>
     <h2 class="section-title" id="press-heading" data-pl="Press & Media" data-de="Presse &amp; Medien" data-en="Press & Media">Press & Media</h2>
     <div class="press-grid" id="pressGrid">
-      <!-- Loaded by script.js from press.json -->
+      <!-- Wypełnia worker (homepage.js) z press.json -->
     </div>
   </div>
 </section>
@@ -498,7 +491,7 @@
         </div>
       </div>
       <div class="contact-image">
-        <img src="images/bio.webp" width="900" height="1352" alt="MagneticMark – DJ i producent dostępny na booking" loading="lazy" decoding="async">
+        <img src="/images/bio.webp" width="900" height="1352" alt="MagneticMark – DJ i producent dostępny na booking" loading="lazy" decoding="async">
       </div>
     </div>
   </div>
@@ -522,8 +515,10 @@
 <!-- FOOTER -->
 <footer>
   <div class="footer-container">
-    <img src="images/logo-white.webp" width="500" height="281" alt="MagneticMark" class="footer-logo" loading="lazy">
-    <nav class="footer-legal" aria-label="Dokumenty prawne">
+    <img src="/images/logo-white.webp" width="500" height="281" alt="MagneticMark" class="footer-logo" loading="lazy">
+    <nav class="footer-legal" aria-label="Informacje">
+      <a href="/dj-opolskie/" hreflang="pl" data-pl="DJ na event w opolskim" data-en="DJ in the Opole region" data-de="DJ in der Region Opole">DJ na event w opolskim</a>
+      <span class="footer-legal-sep" aria-hidden="true">&middot;</span>
       <a href="/polityka-prywatnosci.html" data-pl="Polityka prywatności" data-en="Privacy Policy" data-de="Datenschutz">Polityka prywatności</a>
       <span class="footer-legal-sep" aria-hidden="true">&middot;</span>
       <a href="/regulamin.html" data-pl="Regulamin" data-en="Terms" data-de="AGB">Regulamin</a>
@@ -548,8 +543,8 @@
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="20" height="20"><polyline points="18 15 12 9 6 15"/></svg>
 </button>
 
-<script src="SUPABASE_DANE.js"></script>
-<script src="cookies.js"></script>
-<script src="script.js"></script>
+<script src="/SUPABASE_DANE.js"></script>
+<script src="/cookies.js"></script>
+<script src="/script.js"></script>
 </body>
 </html>

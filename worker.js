@@ -8,6 +8,8 @@
 //   SUPABASE_SERVICE_KEY  klucz serwisowy Supabase (sb_secret_... albo stary service_role),
 //                         panele czytaja baze tylko przez /api/sb, klucz anon nie ma prawa odczytu
 
+import { serveHomepage } from "./homepage.js";
+
 const SITE_ORIGINS = ["https://magneticmarkdj.com", "https://www.magneticmarkdj.com"];
 const SUPABASE_URL = "https://igtyglcyithqpvgimgif.supabase.co";
 
@@ -555,6 +557,9 @@ export default {
     if (path === "/api/distrokid-import") return handleDistrokidImport(request, env, url);
     if (path === "/api/refresh") return handleRefresh(request, env, url);
     if (path.startsWith(PROXY_PREFIX)) return handleSupabaseProxy(request, env, url);
+
+    const homepage = await serveHomepage(request, env, url);
+    if (homepage) return homepage;
 
     const linkFile = path.match(RELEASE_LINK_FILE);
     if (linkFile && request.method === "GET") return serveReleaseLink(request, env, linkFile[1]);

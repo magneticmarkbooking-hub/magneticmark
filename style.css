@@ -284,6 +284,8 @@ a { text-decoration: none; color: inherit; }
   color: #fff;
   line-height: 1;
 }
+.stat-value { font-variant-numeric: tabular-nums; }
+.stat-unit { font-size: 0.68em; }
 .stat-label {
   display: block;
   font-size: 11px;
@@ -775,12 +777,40 @@ section {
 }
 
 /* ===== GALLERY ===== */
+.gallery-group + .gallery-group {
+  margin-top: 3rem;
+}
+.gallery-group-title {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.4rem, 2.4vw, 1.9rem);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--white);
+}
+.gallery-group-title::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(123,47,255,0.6), transparent);
+}
 .gallery-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
 }
+.gallery-grid-square .gallery-item {
+  aspect-ratio: 1;
+}
 .gallery-item {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
   overflow: hidden;
   aspect-ratio: 3/4;
   border-radius: 4px;
@@ -1047,7 +1077,8 @@ img {
   transition: border-color 0.3s ease;
   pointer-events: none;
 }
-.gallery-item:hover::after {
+.gallery-item:hover::after,
+.gallery-item:focus-visible::after {
   border-color: var(--accent);
 }
 .gallery-item .gallery-overlay {
@@ -1886,7 +1917,7 @@ body.menu-open {
 }
 
 /* ===== TRĄBKA POPUP ===== */
-.stat-num:not([data-target]) {
+.stat-trumpet {
   display: inline-block;
   transform-origin: center;
 }
@@ -1906,10 +1937,6 @@ body.menu-open {
 }
 
 /* ===== LICZNIKI - ukryj domyślną wartość przed enterSite ===== */
-.stat-num[data-target] {
-  /* Domyślnie pokazuj 0 żeby nie było widać max wartości */
-}
-
 /* ===== PRESS SECTION ===== */
 #press {
   background: linear-gradient(180deg, #000820 0%, var(--c2) 100%);
