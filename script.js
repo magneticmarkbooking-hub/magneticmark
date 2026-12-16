@@ -344,58 +344,100 @@ window.addEventListener('scroll', () => {
 }, { passive: true });
 
 // ===== AUDIO CONTROLS =====
+const FADE_STEP = 0.02;
+const FADE_INTERVAL_MS = 80;
+const bgAudio = document.getElementById('bgAudio');
+const volumeSlider = document.getElementById('volumeSlider');
 let isMuted = false;
 let lastVolume = 0.6;
+let fadeTimer = null;
 
-function toggleMute() {
-  const audio = document.getElementById('bgAudio');
-  if (!audio) return;
-  isMuted = !isMuted;
-  audio.muted = isMuted;
+function updateSoundControls() {
   document.getElementById('iconSound').style.display = isMuted ? 'none' : 'block';
   document.getElementById('iconMute').style.display = isMuted ? 'block' : 'none';
-  const slider = document.getElementById('volumeSlider');
-  if (slider) slider.value = isMuted ? 0 : Math.round(lastVolume * 100);
+}
+
+function toggleMute() {
+  isMuted = !isMuted;
+  bgAudio.muted = isMuted;
+  volumeSlider.value = isMuted ? 0 : Math.round(lastVolume * 100);
+  updateSoundControls();
 }
 
 function setVolume(val) {
-  const audio = document.getElementById('bgAudio');
-  if (!audio) return;
-  const v = val / 100;
-  audio.volume = v;
-  lastVolume = v > 0 ? v : lastVolume;
-  isMuted = v === 0;
-  audio.muted = isMuted;
-  document.getElementById('iconSound').style.display = isMuted ? 'none' : 'block';
-  document.getElementById('iconMute').style.display = isMuted ? 'block' : 'none';
+  clearInterval(fadeTimer);
+  const volume = val / 100;
+  bgAudio.volume = volume;
+  if (volume > 0) lastVolume = volume;
+  isMuted = volume === 0;
+  bgAudio.muted = isMuted;
+  updateSoundControls();
 }
+
+// Start od ciszy do głośności z suwaka
+function fadeInMusic() {
+  clearInterval(fadeTimer);
+  let volume = 0;
+  fadeTimer = setInterval(() => {
+    volume = Math.min(volume + FADE_STEP, lastVolume);
+    bgAudio.volume = volume;
+    if (!isMuted) volumeSlider.value = Math.round(volume * 100);
+    if (volume >= lastVolume) clearInterval(fadeTimer);
+  }, FADE_INTERVAL_MS);
+}
+
+function playMusic() {
+  bgAudio.volume = 0;
+  return bgAudio.play().then(() => {
+    fadeInMusic();
+    stopAutoStart();
+  });
+}
+
+// Przeglądarka blokuje muzykę do pierwszej interakcji, więc startuje ją pierwszy klik.
+// Przycisk play obsługuje się sam, inaczej dotknięcie włączyłoby i od razu zatrzymało muzykę.
+function autoStartMusic(event) {
+  if (event.target.closest('#playBtn') || !bgAudio.paused) return;
+  playMusic().catch(() => {});
+}
+
+function stopAutoStart() {
+  document.removeEventListener('click', autoStartMusic);
+  document.removeEventListener('touchend', autoStartMusic);
+}
+
+// Po użyciu przycisku decyduje użytkownik: kolejne kliknięcia nie włączą muzyki same
+function toggleMusic() {
+  stopAutoStart();
+  if (!bgAudio.paused) {
+    clearInterval(fadeTimer);
+    bgAudio.pause();
+    return;
+  }
+  if (isMuted) toggleMute();
+  playMusic().catch(e => console.error('Audio:', e));
+}
+
+function updatePlayButton() {
+  const isPlaying = !bgAudio.paused;
+  document.getElementById('iconPlay').style.display = isPlaying ? 'none' : 'block';
+  document.getElementById('iconPause').style.display = isPlaying ? 'block' : 'none';
+  document.getElementById('playBtn').setAttribute('aria-label', isPlaying ? 'Pause music' : 'Play music');
+}
+bgAudio.addEventListener('play', updatePlayButton);
+bgAudio.addEventListener('pause', updatePlayButton);
 
 // ===== INTRO OVERLAY + AUDIO =====
 function enterSite() {
-  const overlay = document.getElementById('introOverlay');
-  const audio = document.getElementById('bgAudio');
-
   document.body.classList.remove('locked');
-  overlay.classList.add('hidden');
+  document.getElementById('introOverlay').classList.add('hidden');
 
   // Liczniki startują po wejściu
   setTimeout(startCounters, 500);
   // Trąbka popup
   setTimeout(animateTrumpet, 1200);
 
-  if (audio) {
-    audio.volume = 0;
-    audio.play().then(() => {
-      let vol = 0;
-      const fadeIn = setInterval(() => {
-        vol = Math.min(vol + 0.02, 0.6);
-        audio.volume = vol;
-        const slider = document.getElementById('volumeSlider');
-        if (slider) slider.value = Math.round(vol * 100);
-        if (vol >= 0.6) clearInterval(fadeIn);
-      }, 80);
-    }).catch(e => console.log('Audio:', e));
-  }
+  playMusic().catch(e => console.log('Audio:', e));
 }
 
 
@@ -534,26 +576,8 @@ document.addEventListener('DOMContentLoaded', () => {
   enterSite();
 
   // Muzyka – uruchom przy pierwszej interakcji (iOS wymaga touchend, nie scroll)
-  const resumeAudio = () => {
-    const audio = document.getElementById('bgAudio');
-    if (!audio || !audio.paused) return;
-    audio.volume = 0;
-    audio.play().then(() => {
-      let vol = 0;
-      const fadeIn = setInterval(() => {
-        vol = Math.min(vol + 0.02, 0.6);
-        audio.volume = vol;
-        const slider = document.getElementById('volumeSlider');
-        if (slider) slider.value = Math.round(vol * 100);
-        if (vol >= 0.6) clearInterval(fadeIn);
-      }, 80);
-      // Usuń listenery po udanym starcie
-      document.removeEventListener('click',    resumeAudio);
-      document.removeEventListener('touchend', resumeAudio);
-    }).catch(() => {});
-  };
-  document.addEventListener('click',    resumeAudio);
-  document.addEventListener('touchend', resumeAudio);
+  document.addEventListener('click', autoStartMusic);
+  document.addEventListener('touchend', autoStartMusic);
 
   // Klawiatura na overlay (zachowane na wypadek ręcznego przywrócenia intro)
   document.addEventListener('keydown', e => {

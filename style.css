@@ -1872,6 +1872,7 @@ body.menu-open {
   border: none;
   cursor: pointer;
 }
+#playBtn,
 #muteBtn {
   background: none;
   border: none;
@@ -1882,15 +1883,36 @@ body.menu-open {
   padding: 0;
   transition: color 0.3s;
 }
+#playBtn:hover,
 #muteBtn:hover { color: var(--accent); }
+#playBtn:focus-visible,
+#muteBtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
 
 /* Na mobile schowaj suwak, zostaw tylko ikonę */
 @media (max-width: 768px) {
   #audioCtrl {
-    gap: 4px;
+    gap: 2px;
+  }
+  /* większe pole dotyku, bo przyciski stoją obok siebie */
+  #playBtn,
+  #muteBtn {
+    padding: 10px 6px;
+  }
+  #playBtn svg {
+    width: 16px;
+    height: 16px;
   }
   #volumeSlider {
     width: 50px;
+  }
+}
+@media (max-width: 380px) {
+  #volumeSlider {
+    width: 34px;
   }
 }
 
