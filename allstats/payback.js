@@ -337,10 +337,15 @@
       svg += `<polyline points="${f.map((p, i) => `${xf(i).toFixed(1)},${y(p.total).toFixed(1)}`).join(' ')}" fill="none" stroke="#facc15" stroke-width="2" stroke-dasharray="6 4"/>`;
       svg += `<line x1="${x(off)}" x2="${x(off)}" y1="${PT}" y2="${H - PB}" stroke="rgba(255,255,255,.35)" stroke-dasharray="2 3"/><text x="${x(off) + 4}" y="${PT + 10}" font-size="11" fill="rgba(255,255,255,.6)">forecast →</text>`;
     }
-    state.model.pending.forEach((pm) => {
+    // cala wyplata jak kafelek Next DistroKid payout: Spotify miesiaca M + YouTube M+1 + reszta sklepow
+    // (+ saldo przy najblizszej), 2026-12-20
+    state.model.pending.forEach((pm, n) => {
       const i = pts.findIndex((p) => p.day === pm.expected);
       if (i < 0) return;
-      svg += `<line x1="${x(i)}" x2="${x(i)}" y1="${PT}" y2="${H - PB}" stroke="#1ed760" stroke-width="1.5"/><text x="${x(i) - 4}" y="${PT + 24}" text-anchor="end" font-size="11" fill="#1ed760">DistroKid ≈ ${usd(pm.amount)} (Spotify ${pm.month})</text>`;
+      const ytm = addDays(pm.month + '-01', 32).slice(0, 7);
+      const next = state.model.payout && state.model.payout.next;
+      const amount = n === 0 && next ? next.total : pm.amount + state.model.ytDaily * daysIn(ytm) + state.model.otherDaily * 30;
+      svg += `<line x1="${x(i)}" x2="${x(i)}" y1="${PT}" y2="${H - PB}" stroke="#1ed760" stroke-width="1.5"/><text x="${x(i) - 4}" y="${PT + 24}" text-anchor="end" font-size="11" fill="#1ed760">DistroKid ≈ ${usd(amount)} (Spotify ${pm.month} + YouTube ${ytm})</text>`;
     });
     svg += `<line class="pb-cur" y1="${PT}" y2="${H - PB}" stroke="rgba(255,255,255,.45)" visibility="hidden"/><rect class="pb-hit" x="${PL}" y="${PT}" width="${W - PL - PR}" height="${H - PT - PB}" fill="transparent"/></svg>`;
     state.fcGeo = { pts, W, PL, PR, x, hN };
