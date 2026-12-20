@@ -173,6 +173,31 @@
     return m;
   }
 
+  // Nastepna wyplata DistroKid i wszystko, co czeka na zaksiegowanie (Marek 2026-12-20).
+  // DistroKid ksieguje Spotify za miesiac M ok. 57 dni po jego koncu, razem z YouTube za kolejny miesiac
+  // (np. 27.11: Spotify wrzesien + YouTube pazdziernik). Saldo = wszystkie zaksiegowania minus wyplaty
+  // z distrokid_withdrawals. "Czeka" rosnie codziennie: Spotify ze streamow S4A, YouTube ze sredniej.
+  function payoutModel(withdrawals) {
+    const m = state.model;
+    const posted = state.dk.postings.reduce((s, p) => s + Number(p.earnings || 0), 0);
+    const withdrawn = withdrawals.reduce((s, w) => s + Number(w.amount_usd || 0), 0);
+    const balance = withdrawals.length ? Math.max(0, posted - withdrawn) : 0;
+    const ytMonth = m.ytLastMonth ? addDays(m.ytLastMonth + '-01', 32).slice(0, 7) : null;
+    const p = m.pending[0];
+    const next = p ? {
+      month: p.month, complete: p.complete, expected: p.expected, spotify: p.amount,
+      ytMonth, youtube: ytMonth ? m.ytDaily * daysIn(ytMonth) : 0, other: m.otherDaily * 30, balance,
+    } : null;
+    if (next) next.total = next.spotify + next.youtube + next.other + next.balance;
+    const lastDay = state.streams.length ? state.streams[state.streams.length - 1].day : null;
+    const ytFrom = ytMonth ? ytMonth + '-01' : null;
+    const ytDays = ytFrom && lastDay && lastDay >= ytFrom ? Math.round((Date.parse(lastDay) - Date.parse(ytFrom)) / 86400000) + 1 : 0;
+    const spotify = m.pending.reduce((s, x) => s + x.amount, 0);
+    const waiting = { spotify, months: m.pending.map((x) => x.month), youtube: m.ytDaily * ytDays, ytFrom, lastDay, balance };
+    waiting.total = waiting.spotify + waiting.youtube + waiting.balance;
+    return { next, waiting };
+  }
+
   // Zarobek dnia ze wszystkich sklepow: Spotify ze streamow S4A plus srednia dzienna YouTube i reszty.
   const ytViews = (day) => (state.yt.byDay[day] ?? state.model.ytAvg);
   const dayEarn = (streams) => earn(streams) + state.model.ytDaily + state.model.otherDaily;
@@ -188,7 +213,7 @@
     const paid = songsWithAds.filter((r) => earnedOf(r).total >= Number(r.spend_usd)).length;
     // ostatnie wieksze zaksiegowanie (DistroKid dopisuje tez dni z groszami)
     const lastPost = state.dk.postings.filter((p) => Number(p.earnings) >= 50).pop();
-    const next = state.model.pending[0];
+    const pay = state.model.payout;
     const fc = forecastSeries(ix);
     const fc30 = fc.future.reduce((s, p) => s + p.total, 0);
     const k = (label, value, note, cls) => `<div class="pb-kpi ${cls || ''}"><span>${label}</span><b>${value}</b>${note ? `<i>${note}</i>` : ''}</div>`;
@@ -197,7 +222,8 @@
       ${k('Last 7 days', usd(sumEarn(7)), usd(sumEarn(7) / 7, 2) + ' / day')}
       ${k('Last 28 days', usd(sumEarn(28)), num(sumLast(28)) + ' streams')}
       ${k('Next 30 days', usd(fc30), 'forecast, all stores')}
-      ${next ? k('Next DistroKid Spotify', usd(next.amount), `${next.month}${next.complete ? '' : ' so far'}, ≈ ${next.expected}`) : ''}
+      ${pay && pay.next ? k('Next DistroKid payout', usd(pay.next.total), `≈ ${pay.next.expected}: Spotify ${pay.next.month} ${usd(pay.next.spotify)}${pay.next.complete ? ' (month closed)' : ' so far'} + YouTube ${pay.next.ytMonth || ''} ≈ ${usd(pay.next.youtube)} + other ≈ ${usd(pay.next.other)}${pay.next.balance >= 1 ? ' + balance ' + usd(pay.next.balance) : ''}`) : ''}
+      ${pay ? k('Waiting at DistroKid', usd(pay.waiting.total), `Spotify ${pay.waiting.months.join(', ')} ${usd(pay.waiting.spotify)} + YouTube since ${pay.waiting.ytFrom || '—'} ≈ ${usd(pay.waiting.youtube)}${pay.waiting.balance >= 1 ? ' + balance ' + usd(pay.waiting.balance) : ''}, up to ${pay.waiting.lastDay || '—'}, grows every day`) : ''}
       ${k('Earned all time', usd(earnedAll), Math.round(earnedAll / Math.max(1, spendAll) * 100) + '% of ad spend', earnedAll >= spendAll ? 'good' : 'bad')}
       ${state.dk.total ? k('DistroKid paid', usd(state.dk.total), lastPost ? 'last posting ' + lastPost.inserted + ': ' + usd(lastPost.earnings) : '') : k('DistroKid', '—', 'upload results.csv')}
       ${k('Ad spend', usd(spendAll), 'Meta, all accounts')}
@@ -435,7 +461,7 @@
     if (!el) return;
     try {
       const since = addDays(new Date().toISOString().slice(0, 10), -400);
-      const [streams, spend, songs, dkSong, dkPost, ytCh, ytSong] = await Promise.all([
+      const [streams, spend, songs, dkSong, dkPost, ytCh, ytSong, dkWithdrawals] = await Promise.all([
         rows(`v_streams_daily?select=day,slug,streams&day=gte.${since}&order=day.asc,slug.asc`),
         rows(`v_spend_daily?select=slug,day,spend_usd&order=day.asc,slug.asc`),
         rows(`v_song_payback?select=*&order=slug.asc`),
@@ -443,6 +469,7 @@
         rows(`v_dk_postings?select=inserted,earnings,spotify&order=inserted.asc`).catch(() => []),
         rows(`yt_channel_daily?select=day,views&order=day.asc`).catch(() => []),
         rows(`v_yt_song_daily?select=slug,day,views&order=slug.asc,day.asc`).catch(() => []),
+        rows(`distrokid_withdrawals?select=withdrawn_on,amount_usd&order=withdrawn_on.asc`).catch(() => []),
       ]);
       const songDaily = {};
       ytSong.forEach((r) => { (songDaily[r.slug] = songDaily[r.slug] || {})[r.day] = r.views; });
@@ -459,6 +486,7 @@
       state.streams = streams;
       state.spend = spend;
       state.model = buildModel(dkSong);
+      state.model.payout = payoutModel(dkWithdrawals);
       window.MM_EARNINGS_MODEL = state.model;   // dla rubryki Tax (spodziewana nastepna wyplata)
       songs.forEach((r) => { state.titles[r.slug] = r.title; });
       // piosenki bez streamow i bez reklam, ale z wplywami DistroKid (utwory zdjete ze Spotify) tez w tabeli
