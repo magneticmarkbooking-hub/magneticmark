@@ -4,6 +4,8 @@
    Przelacznik wlacza i wylacza REKLAME (ad creative), budzet zmienia sie na ad secie.
    Polecenia ida do ad_guard_commands przez /api/sb (worker, haslo paneli), funkcja wykonuje je od razu.
    Miniatury: stats/thumbs/NN.jpg i NN_big.jpg (podglad po najechaniu), NN z nazwy ad setu.
+   Przelacznik calej kampanii (2026-12-20): polecenie do ad_guard_campaign_commands, ad-guard zmienia
+   status kampanii w Mecie; stan kampanii z ad_guard_campaigns (meta_status, odswiezany co 5 min).
    Wymaga stats-api.js, RELEASE_SLUG i (dla odsluchow) stats.js. */
 (function () {
   const REFRESH_MS = 60 * 1000;
@@ -19,7 +21,7 @@
   };
   const COLLAPSE_KEY = 'mm_ag_collapsed_' + (typeof RELEASE_SLUG !== 'undefined' ? RELEASE_SLUG : '');
   const state = {
-    rows: [], campaign: null, ruleEnabled: true, lastError: null,
+    rows: [], campaign: null, ruleEnabled: true, lastError: null, campCmd: null, campBusy: false,
     period: 'today', sortKey: 'spend', sortDir: -1, pending: {},
     collapsed: localStorage.getItem(COLLAPSE_KEY) === '1',
   };
@@ -67,6 +69,26 @@
       if (vb == null) return -1;
       return dir * (va - vb);
     });
+  }
+
+  // Ile reklam ruszy i ile moga wydac dziennie po wlaczeniu kampanii (ad set i reklama wlaczone).
+  function liveBudget() {
+    const live = state.rows.filter((r) => adOn(r) && r.status === 'ACTIVE');
+    return { ads: live.length, budget: live.reduce((s, r) => s + Number(r.daily_budget || 0), 0) };
+  }
+
+  function campaignBarHtml() {
+    const c = state.campaign;
+    if (!c) return '';
+    const on = c.meta_status === 'ACTIVE';
+    const lb = liveBudget();
+    const cmd = state.campCmd;
+    const cmdErr = cmd && cmd.result && !/^ok/.test(cmd.result) && Date.now() - Date.parse(cmd.created_at) < 24 * 3600 * 1000
+      ? ` · last switch ${esc(hhmm(cmd.created_at))}: ${esc(cmd.result)}` : '';
+    const meta = c.meta_status ? `Meta: ${esc(c.meta_effective_status || c.meta_status)}, checked ${esc(hhmm(c.status_checked_at) || '—')}` : 'Meta status: waiting for the first check';
+    return `<div class="ag-guardbar ag-campbar${on ? '' : ' ag-camp-off'}${cmdErr ? ' ag-stale' : ''}">
+      <label class="ag-switch" title="Turn the whole campaign on or off"><input type="checkbox" id="agCampSwitch" ${on ? 'checked' : ''} ${state.campBusy || !c.meta_status ? 'disabled' : ''}><span></span></label>
+      <span><b>Campaign ${on ? 'ON' : 'OFF'}</b>${state.campBusy ? ' · saving…' : ''} · ${meta} · ${lb.ads} ads on, up to ${usd(lb.budget)} a day${cmdErr}</span></div>`;
   }
 
   function guardBarHtml() {
@@ -132,12 +154,12 @@
     if (!el) return;
     const toggle = document.getElementById('agCollapse');
     if (toggle) toggle.textContent = state.collapsed ? 'Show ads ▾' : 'Hide ads ▴';
-    if (!state.rows.length) { el.innerHTML = guardBarHtml() + '<p class="empty-state">No Meta data yet. The guard fills this table every 5 minutes.</p>'; return; }
+    if (!state.rows.length) { el.innerHTML = campaignBarHtml() + guardBarHtml() + '<p class="empty-state">No Meta data yet. The guard fills this table every 5 minutes.</p>'; return; }
     const table = state.collapsed ? '' : `<table class="adset-table ag-table"><thead><tr>
       ${th('on', 'Ad on')}<th></th>${th('name', 'Ad set', 'ag-left')}${th('budget', 'Budget/day')}${th('spend', 'Spend')}${th('clicks', 'Button clicks')}${th('cpr', 'Cost per click')}
       ${th('listens', 'Listens 30 s+', 'col-key')}${th('cpl', 'Cost per listen')}${th('rate', 'Listen rate')}${th('views', 'Views')}<th>CTR</th><th class="ag-left">Guard</th>
       </tr></thead><tbody>${sortedRows().map(rowHtml).join('')}</tbody></table>`;
-    el.innerHTML = guardBarHtml() + summaryHtml() + table;
+    el.innerHTML = campaignBarHtml() + guardBarHtml() + summaryHtml() + table;
   }
 
   // Pozostale zrodla (link w bio itp.) zostaja w starej tabeli "Ad sets and sources", bez ad setow z tej tabeli.
@@ -156,10 +178,12 @@
       state.campaign = (camps || [])[0] || null;
       if (state.campaign) {
         const id = encodeURIComponent(state.campaign.campaign_id);
-        const [sw, errs] = await Promise.all([
+        const [sw, errs, cmds] = await Promise.all([
           api(`ad_guard_switch?campaign_id=eq.${id}&select=rule_enabled`),
           api('ad_guard_log?action=eq.error&select=reason,created_at&order=id.desc&limit=1'),
+          api(`ad_guard_campaign_commands?campaign_id=eq.${id}&select=want_status,created_at,done_at,result&order=id.desc&limit=1`).catch(() => []),
         ]);
+        state.campCmd = (cmds || [])[0] || null;
         state.ruleEnabled = !(sw && sw[0] && sw[0].rule_enabled === false);
         const e = (errs || [])[0];
         state.lastError = e && Date.now() - Date.parse(e.created_at) < 24 * 3600 * 1000 ? e : null;
@@ -208,6 +232,41 @@
     sendCommand(row, { daily_budget_cents: cents }, (f) => Math.round(Number(f.daily_budget) * 100) === cents);
   }
 
+  // Wlaczenie albo wylaczenie calej kampanii w Mecie (Marek klika, funkcja ad-guard wykonuje).
+  async function toggleCampaign(input) {
+    const c = state.campaign;
+    if (!c || state.campBusy) { input.checked = !input.checked; return; }
+    const want = input.checked ? 'ACTIVE' : 'PAUSED';
+    const lb = liveBudget();
+    const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
+    const early = today < String(c.day1)
+      ? `\n\nDay 1 is ${c.day1}. Before ${c.day1} ${String(c.start_time).slice(0, 5)} the guard does not pause anything.` : '';
+    const msg = want === 'ACTIVE'
+      ? `Turn ON the whole campaign?\n\n${lb.ads} ads are on, daily budget up to ${usd(lb.budget)}. They start spending as soon as Meta approves them.${early}`
+      : 'PAUSE the whole campaign? All ads stop showing.';
+    if (!window.confirm(msg)) { input.checked = !input.checked; return; }
+    state.campBusy = true; render();
+    let failed = '';
+    try {
+      const since = Date.now();
+      await api('ad_guard_campaign_commands', { method: 'POST', body: JSON.stringify({ campaign_id: c.campaign_id, want_status: want }) });
+      for (let i = 0; i < POLL_TRIES; i++) {
+        await new Promise((r) => setTimeout(r, POLL_MS));
+        const last = (await api(`ad_guard_campaign_commands?campaign_id=eq.${encodeURIComponent(c.campaign_id)}&select=want_status,created_at,done_at,result&order=id.desc&limit=1`) || [])[0];
+        if (last && last.done_at && Date.parse(last.created_at) >= since - 60000) {
+          if (!/^ok/.test(last.result || '')) failed = last.result || 'unknown error';
+          break;
+        }
+        if (i === POLL_TRIES - 1) failed = 'no answer from the guard yet, check again in a minute';
+      }
+    } catch (err) {
+      failed = 'could not send the command';
+    }
+    state.campBusy = false;
+    if (failed) window.alert(`Campaign not changed: ${failed}`);
+    await load();
+  }
+
   async function toggleRule(input) {
     if (!state.campaign) { input.checked = !input.checked; return; }
     const on = input.checked;
@@ -245,9 +304,10 @@
     panel.addEventListener('change', (e) => {
       if (e.target.matches('input[data-adset]')) toggleAd(e.target);
       else if (e.target.id === 'agRuleSwitch') toggleRule(e.target);
+      else if (e.target.id === 'agCampSwitch') toggleCampaign(e.target);
     });
     document.addEventListener('mm-stats-ready', render);
     load();
-    setInterval(() => { if (!Object.keys(state.pending).length) load(); }, REFRESH_MS);
+    setInterval(() => { if (!Object.keys(state.pending).length && !state.campBusy) load(); }, REFRESH_MS);
   });
 })();
