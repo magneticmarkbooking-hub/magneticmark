@@ -1,5 +1,13 @@
 [
   {
+    "title": "Be Like Poland",
+    "slug": "belikepoland",
+    "cover": "../belikepoland/cover.jpg",
+    "date": "2027-01",
+    "release_date": "2027-01-25",
+    "platform": "Spotify"
+  },
+  {
     "title": "Fade The World Away",
     "slug": "fadetheworldaway",
     "cover": "../fadetheworldaway/cover.jpg",
