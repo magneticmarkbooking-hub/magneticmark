@@ -52,6 +52,8 @@ const PROXY_RULES = {
   v_song_payback: ["GET"],
   v_dk_song_month: ["GET"],
   v_dk_postings: ["GET"],
+  // wplywy YouTube w podziale na Content ID i YouTube Music (2026-12-23)
+  v_dk_yt_month: ["GET"],
   distrokid_imports: ["GET"],
   distrokid_sync_log: ["GET"],
   meta_spend_daily: ["GET"],

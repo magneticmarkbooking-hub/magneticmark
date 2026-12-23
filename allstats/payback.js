@@ -3,7 +3,7 @@
    Zarobek ze streamow Spotify (S4A, cały katalog) dzien po dniu kontra wydatek na reklamy Meta,
    i czy kazde wydanie sie zwrocilo. Stawka Spotify liczona z wgranego results.csv (Spotify z DistroKid
    podzielone przez streamy S4A z tych samych miesiecy, okolo 3,7 USD za 1000), bez pliku 3,26.
-   YouTube i reszta sklepow jako dzienna srednia z ostatnich zaksiegowanych miesiecy. Dane: widoki v_streams_daily, v_spend_daily, v_song_payback
+   YouTube: filmy z wyswietlen x stawka Content ID, YouTube Music i reszta sklepow jako dzienna srednia. Dane: widoki v_streams_daily, v_spend_daily, v_song_payback
    przez /api/sb (stats-api.js). Pieniadze przychodza z DistroKid okolo 57 dni po miesiacu. */
 (function () {
   const RATE_PER_1000 = 3.26;
@@ -13,8 +13,8 @@
   const TOP_SONGS = 7;            // ile piosenek ma wlasny kolor na wykresie, reszta jako Other songs
   const state = { range: '90', streams: [], spend: [], releases: [], titles: {}, top: [], showAll: false,
     dk: { bySong: {}, total: 0, lastSpotifyMonth: null, postings: [] },
-    model: { rate: RATE_PER_1000, rateFrom: null, otherDaily: 0, otherFrom: null, pending: [], ytDaily: 0, ytFrom: null, ytSongDaily: {}, ytAvg: 0, ytLastMonth: null },
-    yt: { byDay: {}, songDaily: {} } };
+    model: { rate: RATE_PER_1000, rateFrom: null, otherDaily: 0, otherFrom: null, pending: [], ytDaily: 0, ytFrom: null, ytRates: {}, ytMusicSong: {}, ytMusicDaily: 0, ytFilmAvg: {}, ytLastMonth: null, ytLastDay: '' },
+    yt: { byDay: {}, songDaily: {} }, dkYt: [] };
   const daysIn = (m) => new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
   const monthEnd = (m) => `${m}-${String(daysIn(m)).padStart(2, '0')}`;
 
@@ -25,7 +25,8 @@
   const FORECAST_DAYS = 30;       // prognoza do przodu na wykresie zarobku dziennego
   const HISTORY_DAYS = 30;        // dni wstecz na tym wykresie
   const RATE_MONTHS = 3;          // ile ostatnich miesiecy Spotify do liczenia stawki
-  const OTHER_MONTHS = 2;         // ile ostatnich miesiecy YouTube i reszty do sredniej dziennej
+  const OTHER_MONTHS = 2;         // ile ostatnich miesiecy YouTube Music i reszty do sredniej dziennej
+  const MIN_YT_VIEWS = 500;       // ponizej tylu wyswietlen filmu stawka Content ID jest przypadkowa
   const PAYOUT_LAG_DAYS = 57;     // DistroKid ksieguje Spotify okolo 57 dni po koncu miesiaca
   const addDays = (day, n) => { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
@@ -118,6 +119,59 @@
     return { byDay, spend, days };
   }
 
+  // YouTube w dwoch czesciach (2026-12-23), bo maja rozne zrodla:
+  // 1. Content ID, czyli filmy na kanale: wplywy ida za wyswietleniami filmu tej piosenki. Teckno Lady
+  //    3,35 i 3,18 USD za 1000 wyswietlen (wrzesien, pazdziernik), SOF 2,3 do 2,7 przez 8 miesiecy.
+  //    Dzien = wyswietlenia z YouTube Analytics x stawka piosenki z ostatnich zaksiegowanych miesiecy.
+  //    Piosenka bez wplywow Content ID (np. The Glen, 100 tys. wyswietlen) ma stawke 0.
+  // 2. YouTube Music (Premium, reklamy, audio): brak danych na biezaco, dzienna srednia z ostatnich miesiecy.
+  // Test wsteczny: pazdziernik 2026 z bledem -9%, sama srednia dzienna calego YouTube -51%.
+  function ytModel(ytRows) {
+    const posted = [...new Set(ytRows.map((r) => r.sale_month))].sort();
+    const rateFrom = posted.slice(-RATE_MONTHS), musicFrom = posted.slice(-OTHER_MONTHS);
+    const films = {};
+    ytRows.forEach((r) => {
+      if (r.kind !== 'contentid' || !(Number(r.earnings) > 0) || !rateFrom.includes(r.sale_month)) return;
+      const views = Object.entries(state.yt.songDaily[r.slug] || {})
+        .reduce((s, [d, v]) => s + (d.startsWith(r.sale_month) ? v : 0), 0);
+      if (!views) return;
+      const f = films[r.slug] || { usd: 0, views: 0 };
+      films[r.slug] = { usd: f.usd + Number(r.earnings), views: f.views + views };
+    });
+    const ytRates = Object.fromEntries(Object.entries(films)
+      .filter(([, f]) => f.views >= MIN_YT_VIEWS).map(([slug, f]) => [slug, f.usd / f.views]));
+    const days = musicFrom.reduce((s, k) => s + daysIn(k), 0);
+    const ytMusicSong = {};
+    ytRows.forEach((r) => {
+      if (!musicFrom.includes(r.sale_month) || (r.kind === 'contentid' && ytRates[r.slug])) return;
+      ytMusicSong[r.slug] = (ytMusicSong[r.slug] || 0) + Number(r.earnings || 0) / days;
+    });
+    const ytMusicDaily = Object.values(ytMusicSong).reduce((s, v) => s + v, 0);
+    const lastDays = Object.keys(state.yt.byDay).sort().slice(-7);
+    const ytFilmAvg = Object.fromEntries(Object.entries(ytRates).map(([slug, rate]) =>
+      [slug, lastDays.reduce((s, d) => s + ((state.yt.songDaily[slug] || {})[d] || 0), 0) / Math.max(1, lastDays.length) * rate]));
+    return {
+      ytRates, ytMusicSong, ytMusicDaily, ytFilmAvg, ytFrom: musicFrom, ytRateFrom: rateFrom,
+      ytLastMonth: posted[posted.length - 1] || null, ytLastDay: lastDays[lastDays.length - 1] || '',
+      ytDaily: ytMusicDaily + Object.values(ytFilmAvg).reduce((s, v) => s + v, 0),   // dzien prognozy
+    };
+  }
+
+  // Zarobek dnia z filmow piosenki; dni bez danych YouTube (ostatnie 2-3 dni i prognoza) biora srednia z 7 dni.
+  const ytFilmSong = (slug, day) => {
+    const m = state.model;
+    if (!m.ytRates[slug]) return 0;
+    return day > m.ytLastDay ? m.ytFilmAvg[slug] : ((state.yt.songDaily[slug] || {})[day] || 0) * m.ytRates[slug];
+  };
+  const ytFilms = (day) => Object.keys(state.model.ytRates).reduce((s, slug) => s + ytFilmSong(slug, day), 0);
+  const ytDay = (day) => ytFilms(day) + state.model.ytMusicDaily;
+  const ytSongDay = (slug, day) => ytFilmSong(slug, day) + (state.model.ytMusicSong[slug] || 0);
+  function sumDays(from, to, fn) {
+    let sum = 0;
+    if (from && to) for (let d = from; d <= to; d = addDays(d, 1)) sum += fn(d);
+    return sum;
+  }
+
   // Model zarobku z wgranego DistroKid: stawka Spotify za 1000 streamow S4A, dzienna srednia YouTube
   // i reszty sklepow, oraz miesiace Spotify czekajace na zaksiegowanie (spodziewane wyplaty).
   function buildModel(dkSong) {
@@ -135,25 +189,8 @@
       else if (r.store_group === 'YouTube') yt[k] = (yt[k] || 0) + e;
       else other[k] = (other[k] || 0) + e;
     });
-    // YouTube (2026-12-10, decyzja Marka): dzienna srednia wplywow YouTube z DistroKid z ostatnich
-    // zaksiegowanych miesiecy, jak reszta sklepow. Wczesniej stawka za 1000 wyswietlen kanalu, ale wplywy
-    // nie ida za wyswietleniami kanalu (Content ID na cudzych kanalach): 1,80 USD/1000 w sierpniu,
-    // 13,99 we wrzesniu, 5,64 w pazdzierniku. Na piosenki dzielone wedlug ich wplywow z tych miesiecy.
-    const ytMonths = Object.keys(yt).sort().slice(-OTHER_MONTHS);
-    m.ytSongDaily = {};
-    if (ytMonths.length) {
-      const ytDaysSum = ytMonths.reduce((s, k) => s + daysIn(k), 0);
-      m.ytDaily = ytMonths.reduce((s, k) => s + yt[k], 0) / ytDaysSum;
-      m.ytFrom = ytMonths;
-      dkSong.forEach((r) => {
-        if (r.store_group === 'YouTube' && ytMonths.includes(r.sale_month)) {
-          m.ytSongDaily[r.slug] = (m.ytSongDaily[r.slug] || 0) + Number(r.earnings || 0) / ytDaysSum;
-        }
-      });
-    }
-    m.ytLastMonth = Object.keys(yt).sort().pop() || null;
-    const ytLast = Object.keys(state.yt.byDay).sort().slice(-7);
-    m.ytAvg = ytLast.length ? ytLast.reduce((s, d) => s + state.yt.byDay[d], 0) / ytLast.length : 0;
+    Object.assign(m, ytModel(state.dkYt.length ? state.dkYt
+      : dkSong.filter((r) => r.store_group === 'YouTube').map((r) => ({ ...r, kind: 'music' }))));
     const full = (k) => s4aDays[k] && s4aDays[k].size >= daysIn(k) - 1;
     const rateMonths = Object.keys(spot).filter((k) => full(k) && s4aMonth[k] > 0).sort().slice(-RATE_MONTHS);
     if (rateMonths.length) {
@@ -176,7 +213,7 @@
   // Nastepna wyplata DistroKid i wszystko, co czeka na zaksiegowanie (Marek 2026-12-20).
   // DistroKid ksieguje Spotify za miesiac M ok. 57 dni po jego koncu, razem z YouTube za kolejny miesiac
   // (np. 27.11: Spotify wrzesien + YouTube pazdziernik). Saldo = wszystkie zaksiegowania minus wyplaty
-  // z distrokid_withdrawals. "Czeka" rosnie codziennie: Spotify ze streamow S4A, YouTube ze sredniej.
+  // z distrokid_withdrawals. "Czeka" rosnie codziennie: Spotify ze streamow S4A, YouTube z modelu ytDay.
   function payoutModel(withdrawals) {
     const m = state.model;
     const posted = state.dk.postings.reduce((s, p) => s + Number(p.earnings || 0), 0);
@@ -186,27 +223,25 @@
     const p = m.pending[0];
     const next = p ? {
       month: p.month, complete: p.complete, expected: p.expected, spotify: p.amount,
-      ytMonth, youtube: ytMonth ? m.ytDaily * daysIn(ytMonth) : 0, other: m.otherDaily * 30, balance,
+      ytMonth, youtube: ytMonth ? sumDays(ytMonth + '-01', monthEnd(ytMonth), ytDay) : 0, other: m.otherDaily * 30, balance,
     } : null;
     if (next) next.total = next.spotify + next.youtube + next.other + next.balance;
     const lastDay = state.streams.length ? state.streams[state.streams.length - 1].day : null;
     const ytFrom = ytMonth ? ytMonth + '-01' : null;
-    const ytDays = ytFrom && lastDay && lastDay >= ytFrom ? Math.round((Date.parse(lastDay) - Date.parse(ytFrom)) / 86400000) + 1 : 0;
     const spotify = m.pending.reduce((s, x) => s + x.amount, 0);
-    const waiting = { spotify, months: m.pending.map((x) => x.month), youtube: m.ytDaily * ytDays, ytFrom, lastDay, balance };
+    const waiting = { spotify, months: m.pending.map((x) => x.month), youtube: sumDays(ytFrom, lastDay, ytDay), ytFrom, lastDay, balance };
     waiting.total = waiting.spotify + waiting.youtube + waiting.balance;
     return { next, waiting };
   }
 
-  // Zarobek dnia ze wszystkich sklepow: Spotify ze streamow S4A plus srednia dzienna YouTube i reszty.
-  const ytViews = (day) => (state.yt.byDay[day] ?? state.model.ytAvg);
-  const dayEarn = (streams) => earn(streams) + state.model.ytDaily + state.model.otherDaily;
+  // Zarobek dnia ze wszystkich sklepow: Spotify ze streamow S4A, YouTube (ytDay) i srednia reszty sklepow.
+  const dayEarn = (streams, day) => earn(streams) + ytDay(day) + state.model.otherDaily;
 
   function kpisHtml(ix) {
     const last = ix.days[ix.days.length - 1];
     const total = (d) => Object.values(ix.byDay[d] || {}).reduce((s, v) => s + v, 0);
     const sumLast = (n) => ix.days.slice(-n).reduce((s, d) => s + total(d), 0);
-    const sumEarn = (n) => ix.days.slice(-n).reduce((s, d) => s + dayEarn(total(d)), 0);
+    const sumEarn = (n) => ix.days.slice(-n).reduce((s, d) => s + dayEarn(total(d), d), 0);
     const spendAll = state.releases.reduce((s, r) => s + Number(r.spend_usd || 0), 0);
     const earnedAll = state.releases.reduce((s, r) => s + earnedOf(r).total, 0);
     const songsWithAds = state.releases.filter((r) => r.slug !== 'other' && Number(r.spend_usd) > 0);
@@ -218,7 +253,7 @@
     const fc30 = fc.future.reduce((s, p) => s + p.total, 0);
     const k = (label, value, note, cls) => `<div class="pb-kpi ${cls || ''}"><span>${label}</span><b>${value}</b>${note ? `<i>${note}</i>` : ''}</div>`;
     return `<div class="pb-kpis">
-      ${k('Earned ' + (last ? last.slice(5).replace('-', '/') : ''), usd(dayEarn(total(last)), 2), `Spotify ${usd(earn(total(last)))} · YouTube ${usd(state.model.ytDaily)} · other ${usd(state.model.otherDaily)}`)}
+      ${k('Earned ' + (last ? last.slice(5).replace('-', '/') : ''), usd(dayEarn(total(last), last), 2), `Spotify ${usd(earn(total(last)))} · YouTube ${usd(ytDay(last))} · other ${usd(state.model.otherDaily)}`)}
       ${k('Last 7 days', usd(sumEarn(7)), usd(sumEarn(7) / 7, 2) + ' / day')}
       ${k('Last 28 days', usd(sumEarn(28)), num(sumLast(28)) + ' streams')}
       ${k('Next 30 days', usd(fc30), 'forecast, all stores')}
@@ -286,7 +321,7 @@
   }
 
   // Prognoza: srednia dzienna streamow z ostatnich 7 dni (calego katalogu), od dnia po ostatnich danych S4A;
-  // pasmo = odchylenie dni od trendu z 28 dni. YouTube i reszta jako srednia dzienna.
+  // pasmo = odchylenie dni od trendu z 28 dni. YouTube: filmy ze sredniej 7 dni + srednia YouTube Music.
   // 2026-12-10: wczesniej trend liniowy z 28 dni. Test wsteczny styczen-listopad 2026 (suma 30 dni):
   // trend mylil sie srednio o 28,6%, srednia z 7 dni o 18,7% (od sierpnia 12,2%), wiec zostaje srednia.
   function forecastSeries(ix) {
@@ -294,7 +329,7 @@
     const hist = ix.days.slice(-HISTORY_DAYS).map((d) => ({ day: d, streams: total(d) }));
     const base = ix.days.slice(-28).map((d) => total(d));
     const n = base.length, other = state.model.otherDaily, ytF = state.model.ytDaily;
-    const histOut = hist.map((h) => ({ ...h, spotify: earn(h.streams), youtube: ytF, total: dayEarn(h.streams) }));
+    const histOut = hist.map((h) => ({ ...h, spotify: earn(h.streams), youtube: ytDay(h.day), total: dayEarn(h.streams, h.day) }));
     if (n < 7) return { hist: histOut, future: [] };
     const xm = (n - 1) / 2, ym = base.reduce((s, v) => s + v, 0) / n;
     let num2 = 0, den = 0;
@@ -344,14 +379,14 @@
       if (i < 0) return;
       const ytm = addDays(pm.month + '-01', 32).slice(0, 7);
       const next = state.model.payout && state.model.payout.next;
-      const amount = n === 0 && next ? next.total : pm.amount + state.model.ytDaily * daysIn(ytm) + state.model.otherDaily * 30;
+      const amount = n === 0 && next ? next.total : pm.amount + sumDays(ytm + '-01', monthEnd(ytm), ytDay) + state.model.otherDaily * 30;
       svg += `<line x1="${x(i)}" x2="${x(i)}" y1="${PT}" y2="${H - PB}" stroke="#1ed760" stroke-width="1.5"/><text x="${x(i) - 4}" y="${PT + 24}" text-anchor="end" font-size="11" fill="#1ed760">DistroKid ≈ ${usd(amount)} (Spotify ${pm.month} + YouTube ${ytm})</text>`;
     });
     svg += `<line class="pb-cur" y1="${PT}" y2="${H - PB}" stroke="rgba(255,255,255,.45)" visibility="hidden"/><rect class="pb-hit" x="${PL}" y="${PT}" width="${W - PL - PR}" height="${H - PT - PB}" fill="transparent"/></svg>`;
     state.fcGeo = { pts, W, PL, PR, x, hN };
     const sumH = h.reduce((s, p) => s + p.total, 0), sumF = fc.future.reduce((s, p) => s + p.total, 0);
     return `<div class="pb-legend"><span style="color:#fff;font-weight:600">Daily earnings: last ${hN} days ${usd(sumH)} · next ${fc.future.length} days ≈ ${usd(sumF)}</span>
-      <span><em style="background:#3d91f4"></em>Spotify</span><span><em style="background:#ff4e45"></em>YouTube (DistroKid avg)</span><span><em style="background:#a78bfa"></em>Other stores (avg)</span><span><em style="background:#facc15"></em>Forecast</span><span><em style="background:#1ed760"></em>Expected DistroKid posting</span></div>
+      <span><em style="background:#3d91f4"></em>Spotify</span><span><em style="background:#ff4e45"></em>YouTube (videos + YT Music avg)</span><span><em style="background:#a78bfa"></em>Other stores (avg)</span><span><em style="background:#facc15"></em>Forecast</span><span><em style="background:#1ed760"></em>Expected DistroKid posting</span></div>
       <div class="pb-chart pb-fc">${svg}<div class="pb-tip"></div></div>`;
   }
 
@@ -364,7 +399,7 @@
       const i = Math.max(0, Math.min(g.pts.length - 1, Math.round((vx - g.PL) / ((g.W - g.PL - g.PR) / Math.max(1, g.pts.length - 1)))));
       const p = g.pts[i];
       cur.setAttribute('x1', g.x(i)); cur.setAttribute('x2', g.x(i)); cur.setAttribute('visibility', 'visible');
-      tip.innerHTML = `<strong>${p.day}</strong>${i >= g.hN ? ' · forecast' : ''}<br>Total: <b>${usd(p.total, 2)}</b>${p.lo != null ? ` (${usd(p.lo)}–${usd(p.hi)})` : ''}<br>Spotify: ${usd(p.spotify, 2)} (${num(Math.round(p.streams))} streams)<br>YouTube: ${usd(p.youtube, 2)} (DistroKid average${state.yt.byDay[p.day] != null ? `; ${num(state.yt.byDay[p.day])} channel views` : ''})<br>Other stores: ${usd(state.model.otherDaily, 2)}`;
+      tip.innerHTML = `<strong>${p.day}</strong>${i >= g.hN ? ' · forecast' : ''}<br>Total: <b>${usd(p.total, 2)}</b>${p.lo != null ? ` (${usd(p.lo)}–${usd(p.hi)})` : ''}<br>Spotify: ${usd(p.spotify, 2)} (${num(Math.round(p.streams))} streams)<br>YouTube: ${usd(p.youtube, 2)} (videos ${usd(ytFilms(p.day), 2)}${p.day > state.model.ytLastDay ? ', 7-day average' : ''} + YT Music avg ${usd(state.model.ytMusicDaily, 2)})<br>Other stores: ${usd(state.model.otherDaily, 2)}`;
       tip.style.display = 'block';
       const left = g.x(i) / g.W * r.width;
       tip.style.left = placeTip(left, tip.offsetWidth, r.width) + 'px';
@@ -389,14 +424,11 @@
     const after = m ? addDays(m + '-01', 32).slice(0, 7) + '-01' : '0000';
     const daily = songDaily(r.slug);
     const pendingSpotify = earn(Object.entries(daily).filter(([d]) => d >= after).reduce((s, [, v]) => s + v, 0));
-    // YouTube z miesiecy, ktorych DistroKid jeszcze nie zaksiegowal: dzienna srednia tej piosenki
-    // z ostatnich zaksiegowanych miesiecy razy dni od konca ostatniego zaksiegowanego miesiaca
+    // YouTube z dni po ostatnim zaksiegowanym miesiacu: filmy tej piosenki i jej srednia YouTube Music
     const ym = state.model.ytLastMonth;
     const ytAfter = ym ? addDays(ym + '-01', 32).slice(0, 7) + '-01' : null;
-    const ytLastDay = Object.keys(state.yt.byDay).sort().pop();
-    const ytPendingDays = ytAfter && ytLastDay && ytLastDay >= ytAfter
-      ? Math.round((Date.parse(ytLastDay) - Date.parse(ytAfter)) / 86400000) + 1 : 0;
-    const pendingYt = (state.model.ytSongDaily[r.slug] || 0) * ytPendingDays;
+    const lastDay = state.streams.length ? state.streams[state.streams.length - 1].day : null;
+    const pendingYt = sumDays(ytAfter, lastDay, (d) => ytSongDay(r.slug, d));
     const pending = pendingSpotify + pendingYt;
     return { total: paid + pending, paid, pending };
   }
@@ -454,7 +486,7 @@
     const fcHtml = forecastHtml(ix);
     el.style.minHeight = '';   // zdejmuje rezerwacje miejsca z czasu ladowania
     el.innerHTML = `${kpisHtml(ix)}<div class="pb-card">${fcHtml}</div><div class="pb-card">${ch.html}</div><div class="pb-card">${tableHtml(ix)}</div>
-      <p class="pb-foot">Earned = money DistroKid posted (all stores, from the uploaded results.csv) plus Spotify streams after the last posted Spotify month × $${state.model.rate.toFixed(2)} per 1,000${state.model.rateFrom ? ' (DistroKid Spotify ÷ S4A streams, ' + state.model.rateFrom.join(', ') + ')' : ' (default rate, no DistroKid file)'}. Daily earnings = Spotify streams × that rate + YouTube at ${usd(state.model.ytDaily)} a day${state.model.ytFrom ? ' (DistroKid YouTube average, ' + state.model.ytFrom.join(', ') + '; it does not follow channel views, most of it is Content ID on other channels)' : ''} + other stores at ${usd(state.model.otherDaily)} a day. Earned also adds the YouTube daily average of each song for the days after the last posted YouTube month. Forecast = average daily streams of the last 7 days (back-tested on 2026: off by 19% on average over 30 days, a 28-day trend was off by 29%). All versions of a song (Radio Edit, Original, Extended) count together. DistroKid pays about 57 days after the end of the month. Ad spend = all Meta campaigns on all ad accounts, PLN converted at the NBP rate; Meta keeps spend data for 37 months, so campaigns from 2022–2023 show no data. Payback date = first day cumulative earnings passed cumulative ad spend (only when the ads ran inside the 12-month daily history).</p>`;
+      <p class="pb-foot">Earned = money DistroKid posted (all stores, from the uploaded results.csv) plus Spotify streams after the last posted Spotify month × $${state.model.rate.toFixed(2)} per 1,000${state.model.rateFrom ? ' (DistroKid Spotify ÷ S4A streams, ' + state.model.rateFrom.join(', ') + ')' : ' (default rate, no DistroKid file)'}. Daily earnings = Spotify streams × that rate + YouTube + other stores at ${usd(state.model.otherDaily)} a day. YouTube = views of each video on the channel × its Content ID rate (DistroKid Content ID ÷ channel views, ${(state.model.ytRateFrom || []).join(', ')}: ${Object.entries(state.model.ytRates).map(([s, r]) => `${esc(state.titles[s] || s)} $${(r * 1000).toFixed(2)}`).join(', ') || 'none'} per 1,000) + YouTube Music at ${usd(state.model.ytMusicDaily)} a day (DistroKid average, ${(state.model.ytFrom || []).join(', ')}; no live data exists for it). Back-tested on October 2026: off by 9%. Earned adds the same for each song after the last posted YouTube month. Forecast = average daily streams of the last 7 days (back-tested on 2026: off by 19% on average over 30 days, a 28-day trend was off by 29%). All versions of a song (Radio Edit, Original, Extended) count together. DistroKid pays about 57 days after the end of the month. Ad spend = all Meta campaigns on all ad accounts, PLN converted at the NBP rate; Meta keeps spend data for 37 months, so campaigns from 2022–2023 show no data. Payback date = first day cumulative earnings passed cumulative ad spend (only when the ads ran inside the 12-month daily history).</p>`;
     attachTip(el.querySelector('.pb-chart:not(.pb-fc)'), ix, ch.days, ch.geo, ch.slugs);
     attachForecastTip(el.querySelector('.pb-fc'));
     const more = el.querySelector('.pb-more');
@@ -466,7 +498,7 @@
     if (!el) return;
     try {
       const since = addDays(new Date().toISOString().slice(0, 10), -400);
-      const [streams, spend, songs, dkSong, dkPost, ytCh, ytSong, dkWithdrawals] = await Promise.all([
+      const [streams, spend, songs, dkSong, dkPost, ytCh, ytSong, dkWithdrawals, dkYt] = await Promise.all([
         rows(`v_streams_daily?select=day,slug,streams&day=gte.${since}&order=day.asc,slug.asc`),
         rows(`v_spend_daily?select=slug,day,spend_usd&order=day.asc,slug.asc`),
         rows(`v_song_payback?select=*&order=slug.asc`),
@@ -475,10 +507,12 @@
         rows(`yt_channel_daily?select=day,views&order=day.asc`).catch(() => []),
         rows(`v_yt_song_daily?select=slug,day,views&order=slug.asc,day.asc`).catch(() => []),
         rows(`distrokid_withdrawals?select=withdrawn_on,amount_usd&order=withdrawn_on.asc`).catch(() => []),
+        rows(`v_dk_yt_month?select=slug,sale_month,kind,earnings&order=slug.asc,sale_month.asc,kind.asc`).catch(() => []),
       ]);
       const songDaily = {};
       ytSong.forEach((r) => { (songDaily[r.slug] = songDaily[r.slug] || {})[r.day] = r.views; });
       state.yt = { byDay: Object.fromEntries(ytCh.map((r) => [r.day, r.views])), songDaily };
+      state.dkYt = dkYt;
       const bySong = {};
       let total = 0, lastSpotifyMonth = null;
       dkSong.forEach((r) => {
