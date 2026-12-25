@@ -36,6 +36,14 @@
     <div id="paybackBody" style="min-height:2100px"><p class="empty-state">Loading earnings…</p></div>
   </section>
 
+  <section class="po-section" id="payouts" aria-labelledby="poTitle">
+    <div class="po-head">
+      <h2 id="poTitle">Payouts</h2>
+      <p id="payoutsSum"></p>
+    </div>
+    <div id="payoutsBody"><p class="empty-state">Loading payouts…</p></div>
+  </section>
+
   <section class="tx-section" id="tax" aria-labelledby="taxTitle">
     <div class="tx-head">
       <h2 id="taxTitle">Tax</h2>
@@ -74,7 +82,9 @@
 
 <script src="/stats-api.js"></script>
 <script src="all-stats.js"></script>
+<script src="earnings-math.js"></script>
 <script src="payback.js"></script>
+<script src="payouts.js"></script>
 <script src="distrokid.js"></script>
 <script src="refresh.js"></script>
 <script src="tax.js"></script>
