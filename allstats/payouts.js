@@ -1,7 +1,8 @@
-/* Sekcja "Payouts" w allstats (Marek 2026-12-25): wyplaty DistroKid z trzech ostatnich miesiecy,
-   ktore jeszcze nie przyszly, i trzy ostatnie juz wyplacone. Kwoty tylko z danych, ktore mamy
-   (Spotify for Artists, YouTube, DistroKid), do ostatniego dnia z danymi, wiec rosna co dzien.
-   Model liczy payback.js (window.MM_EARNINGS_MODEL.payout, wzory w earnings-math.js). */
+/* Sekcja "Payouts" w allstats (Marek 2026-12-25): ile pieniedzy wplywa na konto w danym miesiacu.
+   Gora: miesiace, w ktorych pieniadze dopiero przyjda, dol: trzy ostatnie miesiace z wplywem.
+   Kwoty w drodze tylko z danych, ktore mamy (Spotify for Artists, YouTube, DistroKid), do ostatniego
+   dnia z danymi, wiec rosna co dzien. Model liczy payback.js (window.MM_EARNINGS_MODEL.payout.months),
+   wzory w earnings-math.js. */
 (function () {
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const usd = (n) => '$' + Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
@@ -27,31 +28,35 @@
   st.textContent = css;
   document.head.appendChild(st);
 
-  // Kwota i data w banku zaraz po miesiacu, zeby na telefonie bylo je widac bez przewijania.
-  const readyRow = (r) => `<tr><td>Balance<small class="po-closed">posted, withdraw now</small></td>
-    <td class="po-total">${usd(r.total)}</td><td>≈ ${day(r.bank)}</td><td colspan="3"></td><td>posted</td></tr>`;
+  // Gotowe do wyplaty moze byc tylko czesc miesiaca, wtedy etykieta podaje kwote tej czesci.
+  const status = (m) => {
+    if (m.readyTotal && m.banks.length === 1) return ['po-closed', 'posted, withdraw now'];
+    if (m.readyTotal) return ['po-closed', `${usd(m.readyTotal)} ready to withdraw now`];
+    return m.isGrowing ? ['po-grow', 'still growing'] : ['po-closed', 'closed'];
+  };
+  const bankDays = (m, isExact) => m.banks.map((b) => `${isExact ? '' : '≈ '}${day(b)}`).join('<br>');
 
-  const lineRow = (l, lastDay) => `<tr><td>${monthName(l.month)}<small class="${l.complete ? 'po-closed' : 'po-grow'}">${l.complete ? 'closed' : `growing, to ${day(lastDay).slice(0, -5)}`}</small></td>
-    <td class="po-total">≈ ${usd(l.total)}</td><td>≈ ${day(l.bank)}</td>
-    <td>${usd(l.spotify)}<small>${Number(l.streams).toLocaleString('en-US')} streams</small></td>
-    <td>${usd(l.youtube)}<small>${monthName(l.ytMonth)}</small></td>
-    <td>${usd(l.other + l.balance)}</td><td>≈ ${day(l.expected)}</td></tr>`;
+  const expectedRow = (m) => `<tr><td>${monthName(m.month)}<small class="${status(m)[0]}">${status(m)[1]}</small></td>
+    <td class="po-total">≈ ${usd(m.total)}</td><td>${bankDays(m, false)}</td><td>${usd(m.spotify)}</td><td>${usd(m.rest)}</td></tr>`;
 
-  const paidRow = (p) => `<tr class="po-paid"><td>${day(p.withdrawn_on)}</td><td class="po-total">${usd(p.total)}</td>
-    <td>${p.isBankExact ? '' : '≈ '}${day(p.bank)}</td><td>${usd(p.spotify)}</td><td colspan="2">${usd(p.rest)}<small>YouTube + other</small></td><td>paid</td></tr>`;
+  const receivedRow = (m) => `<tr class="po-paid"><td>${monthName(m.month)}</td><td class="po-total">${usd(m.total)}</td>
+    <td>${bankDays(m, m.isBankExact)}</td><td>${usd(m.spotify)}</td><td>${usd(m.rest)}</td></tr>`;
+
+  // Jedno zdanie o opoznieniu zamiast miesiecy streamow w kazdym wierszu.
+  const lagNote = (l) => (l ? `Streams are paid about three months later: ${monthName(l.bank)} pays Spotify from ${monthName(l.month)} and YouTube from ${monthName(l.ytMonth)}, and so on.` : '');
 
   function render() {
     const el = document.getElementById('payoutsBody');
     const pay = window.MM_EARNINGS_MODEL && window.MM_EARNINGS_MODEL.payout;
     if (!el || !pay) return;
-    if (!pay.lines.length && !pay.ready && !pay.paid.length) { el.innerHTML = '<p class="empty-state">No payouts yet.</p>'; return; }
+    if (!pay.months.expected.length && !pay.months.received.length) { el.innerHTML = '<p class="empty-state">No payouts yet.</p>'; return; }
     document.getElementById('payoutsSum').innerHTML = `<b>≈ ${usd(pay.total)}</b> on the way`;
     el.innerHTML = `<div class="po-card"><div style="overflow-x:auto"><table class="po-table">
-      <thead><tr><th>Month</th><th>Payout</th><th>In the bank</th><th>Spotify</th><th>YouTube</th><th>Other</th><th>At DistroKid</th></tr></thead>
-      <tbody>${pay.ready ? readyRow(pay.ready) : ''}${pay.lines.map((l) => lineRow(l, pay.lastDay)).join('')}</tbody>
-      ${pay.paid.length ? `<tbody><tr><th colspan="7">Last payouts, already paid</th></tr>${pay.paid.map(paidRow).join('')}</tbody>` : ''}
+      <thead><tr><th>Month</th><th>You get</th><th>In the bank</th><th>Spotify</th><th>YouTube + other</th></tr></thead>
+      <tbody>${pay.months.expected.map(expectedRow).join('')}</tbody>
+      ${pay.months.received.length ? `<tbody><tr><th colspan="5">Already received</th></tr>${pay.months.received.map(receivedRow).join('')}</tbody>` : ''}
     </table></div>
-    <p class="pb-foot">Counted only from data that is already in, up to ${pay.lastDay ? day(pay.lastDay) : '—'}, with no forecast, so open months grow every day. One payout = Spotify of the month + YouTube and other stores of the next month, because DistroKid posts them together about 57 days after the month ends. Spotify = streams × the DistroKid rate of the last three posted months (back-tested on January to September 2026: off by 9% at most). YouTube is the least certain part. Bank date assumes you request the payout within two days of posting.</p></div>`;
+    <p class="pb-foot">Month = when the money reaches your bank account. ${lagNote(pay.lines[0])} Counted only from data that is already in, up to ${pay.lastDay ? day(pay.lastDay) : '—'}, with no forecast, so open months grow every day. Spotify = streams × the DistroKid rate of the last three posted months (back-tested on January to September 2026: off by 9% at most). YouTube is the least certain part. Bank date assumes you request the payout within two days of posting.</p></div>`;
   }
 
   document.addEventListener('mm-earnings-ready', render);

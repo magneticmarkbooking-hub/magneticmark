@@ -80,7 +80,7 @@
     const pay = window.MM_EARNINGS_MODEL && window.MM_EARNINGS_MODEL.payout;
     if (!pay) return [];
     const ready = pay.ready ? [{ label: 'balance, withdraw now', total: pay.ready.total, bank: pay.ready.bank }] : [];
-    return [...ready, ...pay.lines.map((l) => ({ label: `Spotify ${l.month}${l.complete ? '' : ', growing'}`, total: l.total, bank: l.bank }))];
+    return [...ready, ...pay.lines.map((l) => ({ label: `on the way${l.complete ? '' : ', still growing'}`, total: l.total, bank: l.bank }))];
   }
 
   const inPln = (row) => { const rate = rateBefore(row.bd); return { ...row, rate, pln: rate ? row.usd * rate.mid : 0, usPln: rate ? row.us * rate.mid : 0 }; };
@@ -131,7 +131,7 @@
     const pay = window.MM_EARNINGS_MODEL && window.MM_EARNINGS_MODEL.payout;
     const rate = state.rates[state.rates.length - 1];
     if (!c.expected.length || !rate) return '';
-    const last = [...pay.lines].reverse().find((l) => l.complete) || pay.ready || pay.paid[0];
+    const last = [...pay.lines].reverse().find((l) => l.complete) || pay.ready || pay.paid[pay.paid.length - 1];
     if (!last) return '';
     const musicPln = last.total * PAYOUTS_A_YEAR * rate.mid;
     const t = yearTax({ musicPln, usTaxPln: musicPln * US_TAX_RATIO, inputs: state.inputs });

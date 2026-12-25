@@ -46,7 +46,7 @@
   // ostatniego dnia z danymi (lastDay), bez prognozy, wiec kwoty rosna z kazdym odswiezeniem.
   // Saldo juz zaksiegowane jest osobna pozycja "ready" (mozna je zlecic od razu).
   // Zaksiegowana juz czesc otwartego miesiaca YouTube (ytPartial) jest w saldzie, wiec schodzi z szacunku.
-  function upcomingPayouts({ pending, balance, ytLastMonth, lastDay, ytDay, otherDaily, today, ytPartial = {} }) {
+  function upcomingPayouts({ pending, balance, ytLastMonth, lastDay, ytDay, otherDaily, today, ytPartial = {}, balanceSpotify = 0 }) {
     const isReady = balance >= READY_MIN_USD;
     const ytFirst = ytLastMonth ? nextMonth(ytLastMonth) + '-01' : null;   // pierwszy niezaksiegowany dzien YouTube
     const lines = pending.map((p, i) => {
@@ -66,19 +66,39 @@
         complete: Boolean(p.complete && lastDay && monthEnd(ytMonth) <= lastDay),
       };
     });
-    const ready = isReady ? { total: balance, bank: expectedBank(today) } : null;
+    const ready = isReady ? { total: balance, spotify: balanceSpotify, rest: balance - balanceSpotify, bank: expectedBank(today) } : null;
     return { ready, lines, total: sum(lines, (l) => l.total) + (ready ? ready.total : 0) };
   }
 
-  // Ostatnie wyplacone kwoty z podzialem: Spotify i reszta z zaksiegowan od poprzedniej wyplaty.
-  function recentPayouts(withdrawals, postings, count) {
+  // Wyplacone kwoty z podzialem: Spotify i reszta z zaksiegowan od poprzedniej wyplaty.
+  function paidPayouts(withdrawals, postings) {
     const sorted = [...withdrawals].sort((a, b) => (a.withdrawn_on < b.withdrawn_on ? -1 : 1));
     return sorted.map((w, i) => {
       const since = i ? sorted[i - 1].withdrawn_on : '';
       const spotify = sum(postings.filter((p) => p.inserted >= since && p.inserted < w.withdrawn_on), (p) => Number(p.spotify || 0));
       const total = Number(w.amount_usd);
-      return { withdrawn_on: w.withdrawn_on, bank: bankDate(w), isBankExact: Boolean(w.bank_date), total, spotify, rest: total - spotify };
-    }).slice(-count).reverse();
+      return { bank: bankDate(w), isBankExact: Boolean(w.bank_date), total, spotify, rest: total - spotify };
+    });
+  }
+
+  // Ile pieniedzy wplywa na konto w danym miesiacu kalendarzowym (Marek 2026-12-25: miesiac wplywu,
+  // nie miesiac streamow). Kilka wyplat w jednym miesiacu sumuje sie w jeden wiersz.
+  function byBankMonth(payouts) {
+    const months = [...new Set(payouts.map((p) => p.bank.slice(0, 7)))].sort();
+    return months.map((month) => {
+      const list = payouts.filter((p) => p.bank.startsWith(month));
+      return {
+        month, banks: list.map((p) => p.bank).sort(), total: sum(list, (p) => p.total), spotify: sum(list, (p) => p.spotify),
+        rest: sum(list, (p) => p.rest), isBankExact: list.every((p) => p.isBankExact), isGrowing: list.some((p) => p.complete === false),
+        readyTotal: sum(list.filter((p) => p.isReady), (p) => p.total),
+      };
+    });
+  }
+
+  // Miesiace z pieniedzmi w drodze (rosnaco) i ostatnie miesiace, w ktorych pieniadze juz wplynely (od najnowszego).
+  function payoutMonths({ ready, lines, paid, paidMonths }) {
+    const onTheWay = [...(ready ? [{ ...ready, isReady: true }] : []), ...lines.map((l) => ({ ...l, rest: l.total - l.spotify }))];
+    return { expected: byBankMonth(onTheWay), received: byBankMonth(paid).slice(-paidMonths).reverse() };
   }
 
   function taxScale(income) {
@@ -108,6 +128,6 @@
 
   root.MMEarnings = {
     TAX, BANK_DAYS, US_TAX_RATIO, addDays, addBusinessDays, monthEnd, nextMonth, bankDate, usTax, postedMonths,
-    upcomingPayouts, recentPayouts, taxScale, yearTax,
+    upcomingPayouts, paidPayouts, payoutMonths, taxScale, yearTax,
   };
 })(typeof window === 'undefined' ? globalThis : window);

@@ -28,7 +28,7 @@
   const RATE_MONTHS = 3;          // ile ostatnich miesiecy Spotify do liczenia stawki
   const OTHER_MONTHS = 2;         // ile ostatnich miesiecy YouTube Music i reszty do sredniej dziennej
   const MIN_YT_VIEWS = 500;       // ponizej tylu wyswietlen filmu stawka Content ID jest przypadkowa
-  const PAID_ROWS = 3;            // ile ostatnich wyplat pokazac obok spodziewanych
+  const PAID_MONTHS = 3;          // ile ostatnich miesiecy z wplywem na konto pokazac obok spodziewanych
   const PAYOUT_LAG_DAYS = 57;     // DistroKid ksieguje Spotify okolo 57 dni po koncu miesiaca
   const addDays = (day, n) => { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
@@ -223,10 +223,14 @@
     const posted = state.dk.postings.reduce((s, p) => s + Number(p.earnings || 0), 0);
     const withdrawn = withdrawals.reduce((s, w) => s + Number(w.amount_usd || 0), 0);
     const lastDay = state.streams.length ? state.streams[state.streams.length - 1].day : null;
-    return { ...window.MMEarnings.upcomingPayouts({
-      pending: m.pending, balance: withdrawals.length ? Math.max(0, posted - withdrawn) : 0, ytLastMonth: m.ytLastMonth,
+    const lastOut = withdrawals.length ? withdrawals[withdrawals.length - 1].withdrawn_on : '';
+    const balanceSpotify = state.dk.postings.filter((p) => p.inserted >= lastOut).reduce((s, p) => s + Number(p.spotify || 0), 0);
+    const next = window.MMEarnings.upcomingPayouts({
+      pending: m.pending, balance: withdrawals.length ? Math.max(0, posted - withdrawn) : 0, balanceSpotify, ytLastMonth: m.ytLastMonth,
       lastDay, ytDay, otherDaily: m.otherDaily, ytPartial: m.ytPartial, today: new Date().toISOString().slice(0, 10),
-    }), lastDay, paid: window.MMEarnings.recentPayouts(withdrawals, state.dk.postings, PAID_ROWS) };
+    });
+    const paid = window.MMEarnings.paidPayouts(withdrawals, state.dk.postings);
+    return { ...next, lastDay, paid, months: window.MMEarnings.payoutMonths({ ...next, paid, paidMonths: PAID_MONTHS }) };
   }
 
   // Kafelek: gotowe saldo (mozna zlecic od razu) albo najblizsza spodziewana wyplata.
@@ -234,7 +238,7 @@
     if (pay.ready) return tile('Ready to withdraw', usd(pay.ready.total), `already posted at DistroKid, in the bank ≈ ${pay.ready.bank}`, 'good');
     const n = pay.lines[0];
     if (!n) return '';
-    return tile('Next DistroKid payout', usd(n.total), `≈ ${n.expected}: Spotify ${n.month} ${usd(n.spotify)} + YouTube ${n.ytMonth} ≈ ${usd(n.youtube)} + other ≈ ${usd(n.other)}${n.balance >= 1 ? ' + balance ' + usd(n.balance) : ''}${n.complete ? '' : ', still growing'}`);
+    return tile('Next DistroKid payout', usd(n.total), `in the bank ≈ ${n.bank}, posted at DistroKid ≈ ${n.expected}. Spotify ${usd(n.spotify)} + YouTube ≈ ${usd(n.youtube)} + other ≈ ${usd(n.other + n.balance)}${n.complete ? '' : ', still growing'}`);
   }
 
   // Zarobek dnia ze wszystkich sklepow: Spotify ze streamow S4A, YouTube (ytDay) i srednia reszty sklepow.
@@ -261,7 +265,7 @@
       ${k('Last 28 days', usd(sumEarn(28)), num(sumLast(28)) + ' streams')}
       ${k('Next 30 days', usd(fc30), 'forecast, all stores')}
       ${pay ? nextPayoutTile(pay, k) : ''}
-      ${pay ? k('Waiting at DistroKid', usd(pay.total), `${pay.lines.map((l) => l.month).join(', ')}${pay.ready ? ' + balance' : ''}, up to ${pay.lastDay || '—'}, grows every day (see Payouts below)`) : ''}
+      ${pay ? k('Waiting at DistroKid', usd(pay.total), `in the bank in ${pay.months.expected.map((x) => x.month).join(', ')}; data up to ${pay.lastDay || '—'}, grows every day (see Payouts below)`) : ''}
       ${k('Earned all time', usd(earnedAll), Math.round(earnedAll / Math.max(1, spendAll) * 100) + '% of ad spend', earnedAll >= spendAll ? 'good' : 'bad')}
       ${state.dk.total ? k('DistroKid paid', usd(state.dk.total), lastPost ? 'last posting ' + lastPost.inserted + ': ' + usd(lastPost.earnings) : '') : k('DistroKid', '—', 'upload results.csv')}
       ${k('Ad spend', usd(spendAll), 'Meta, all accounts')}

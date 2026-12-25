@@ -54,14 +54,32 @@ test('works without any DistroKid file', () => {
   near(total, 14500);
 });
 
-test('splits the last payouts into Spotify and the rest, newest first', () => {
-  const withdrawals = [
-    { withdrawn_on: '2026-10-30', amount_usd: 100 }, { withdrawn_on: '2026-12-04', amount_usd: 300, bank_date: '2026-12-09' }, { withdrawn_on: '2026-10-06', amount_usd: 50 },
-  ];
-  const postings = [{ inserted: '2026-10-28', spotify: 90 }, { inserted: '2026-11-27', spotify: 180 }, { inserted: '2026-12-04', spotify: 7 }];
-  assert.deepEqual(M.recentPayouts(withdrawals, postings, 2).map((r) => [r.withdrawn_on, r.bank, r.spotify, r.rest]), [
-    ['2026-12-04', '2026-12-09', 180, 120], ['2026-10-30', '2026-11-03', 90, 10],
+const WITHDRAWALS = [
+  { withdrawn_on: '2026-10-30', amount_usd: 100 }, { withdrawn_on: '2026-12-04', amount_usd: 300, bank_date: '2026-12-09' }, { withdrawn_on: '2026-10-06', amount_usd: 50 },
+];
+const POSTINGS = [{ inserted: '2026-10-28', spotify: 90 }, { inserted: '2026-11-27', spotify: 180 }, { inserted: '2026-12-04', spotify: 7 }];
+
+test('splits every paid payout into Spotify and the rest', () => {
+  assert.deepEqual(M.paidPayouts(WITHDRAWALS, POSTINGS).map((r) => [r.bank, r.isBankExact, r.spotify, r.rest]), [
+    ['2026-10-08', false, 0, 50], ['2026-11-03', false, 90, 10], ['2026-12-09', true, 180, 120],
   ]);
+});
+
+test('labels money by the month it reaches the bank, not by the month of streams', () => {
+  const next = M.upcomingPayouts(INPUT);
+  const { expected, received } = M.payoutMonths({ ...next, paid: M.paidPayouts(WITHDRAWALS, POSTINGS), paidMonths: 2 });
+  assert.deepEqual(expected.map((m) => [m.month, m.total, m.isGrowing]), [['2027-01', 5351, false], ['2027-02', 5753, true], ['2027-03', 4000, true]]);
+  assert.deepEqual(received.map((m) => [m.month, m.total, m.isBankExact]), [['2026-12', 300, true], ['2026-11', 100, false]]);
+});
+
+test('adds up a ready balance and a payout that land in the same month', () => {
+  const next = M.upcomingPayouts({ ...INPUT, balance: 700, balanceSpotify: 200 });
+  const [january] = M.payoutMonths({ ...next, paid: [], paidMonths: 3 }).expected;
+  near(january.total, 700 + 5330);
+  near(january.spotify, 5200);
+  near(january.rest, 500 + 330);
+  assert.equal(january.banks.length, 2);
+  assert.equal(january.readyTotal, 700);
 });
 
 test('applies the tax scale: zero to 30 000, 12% to 120 000, 32% above', () => {
