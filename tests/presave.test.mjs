@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 const ROOT = new URL("../", import.meta.url);
@@ -43,4 +44,34 @@ test("okienko przyjmuje tylko skrót, nigdy cudzy adres", () => {
   assert.ok(go.includes("/^[a-z0-9-]{1,80}$/.test(shortcut)"));
   assert.equal((go.match(/https:\/\//g) || []).length, 2);
   assert.equal((go.match(/https:\/\/distrokid\.com\//g) || []).length, 2);
+});
+
+// Uruchamia presave.js z podstawioną przeglądarką i zwraca adres, który dostał przycisk.
+function buttonHref(userAgent, search = "?utm_source=ig") {
+  const label = { textContent: "Pre-save on Spotify" };
+  const button = { href: "https://distrokid.com/hyperfollow/magneticmark/x", dataset: { hyperfollow: "x" },
+    addEventListener() {}, querySelector: () => label };
+  const context = {
+    navigator: { userAgent }, URLSearchParams, encodeURIComponent,
+    location: { search, host: "magneticmarkdj.com", pathname: "/belikepoland/presave/" },
+    document: { getElementById: (id) => (id === "spotifyBtn" ? button : { hidden: true }), addEventListener() {} },
+  };
+  vm.runInNewContext(read("presave/presave.js"), context);
+  return { href: button.href, label: label.textContent };
+}
+const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+
+test("Instagram na Androidzie: przycisk wychodzi do przeglądarki", () => {
+  const { href } = buttonHref("Mozilla/5.0 (Linux; Android 16; X; wv) Chrome/143.0 Mobile Safari/537.36 Instagram 410.0");
+  assert.match(href, /^intent:\/\/magneticmarkdj\.com\/belikepoland\/presave\/\?utm_source=ig&again=1#Intent;scheme=https;/);
+});
+
+test("Instagram na iPhonie: własne wyjście Instagrama", () => {
+  assert.match(buttonHref(`${IPHONE} Mobile/15E148 Instagram 410.0`).href, /^instagram:\/\/extbrowser\/\?url=https%3A%2F%2Fmagneticmarkdj\.com/);
+});
+
+test("zwykła przeglądarka: przycisk bez zmian, po przejściu nowy napis", () => {
+  const safari = `${IPHONE} Version/26.2 Mobile/15E148 Safari/604.1`;
+  assert.match(buttonHref(safari).href, /^https:\/\/distrokid\.com\//);
+  assert.equal(buttonHref(safari, "?again=1").label, "Tap again to pre-save");
 });

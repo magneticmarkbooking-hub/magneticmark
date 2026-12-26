@@ -7,6 +7,8 @@
   // Zapas, żeby HyperFollow zdążył wczytać swoje skrypty. Potrzebny, gdy fan dał zgodę
   // już wcześniej: Spotify odsyła wtedy natychmiast, bez pytania.
   var SETTLE_MS = 1500;
+  var BACK_KEY = 'mm_presave_back';
+  var BACK_PATH = /^\/[a-z0-9]{2,60}\/presave\/(\?|$)/;
 
   var shortcut = new URLSearchParams(location.search).get('r') || '';
   if (!/^[a-z0-9-]{1,80}$/.test(shortcut)) {
@@ -24,6 +26,19 @@
       'Spotify could not open here. Open this page in Safari or Chrome and tap Pre-save again.';
   }
 
+  // Aplikacja otworzyła "okienko" w tej samej karcie: wracamy na stronę presave,
+  // a ona zamieni przycisk na wyjście do przeglądarki.
+  function returnToPresave() {
+    var back = '';
+    try {
+      back = sessionStorage.getItem(BACK_KEY) || '';
+      sessionStorage.removeItem(BACK_KEY);
+    } catch (e) { /* tryb prywatny */ }
+    if (!BACK_PATH.test(back)) return false;
+    location.replace(back + (back.indexOf('?') === -1 ? '?' : '&') + 'nopopup=1');
+    return true;
+  }
+
   // Karta przeszła na HyperFollow, gdy nie mamy już dostępu do jej adresu (inna domena).
   function openerMovedAway() {
     try {
@@ -36,7 +51,7 @@
 
   // Bez karty, która nas otworzyła, wynik nie miałby dokąd wrócić.
   if (!window.opener || window.opener.closed) {
-    showOpenInBrowser();
+    if (!returnToPresave()) showOpenInBrowser();
     return;
   }
 
