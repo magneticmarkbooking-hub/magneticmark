@@ -1,0 +1,35 @@
+/* Dodatki strony presave, kolory bierze z ../release.css danego wydania. */
+.presave-hint {
+  max-width: 340px;
+  margin-top: 18px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--accent2);
+}
+
+/* Okienko go.html */
+.presave-go {
+  min-height: 100vh;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  background: #0b0c0e;
+  color: #f7f4f3;
+  font: 600 1.05rem/1.5 system-ui, sans-serif;
+  text-align: center;
+}
+.presave-go main { padding: 24px; max-width: 340px; }
+.presave-spinner {
+  width: 34px;
+  height: 34px;
+  margin: 0 auto 18px;
+  border: 3px solid rgba(255, 255, 255, 0.2);
+  border-top-color: #1db954;
+  border-radius: 50%;
+  animation: presaveSpin 0.9s linear infinite;
+}
+.presave-spinner[hidden] { display: none; }
+@keyframes presaveSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .presave-spinner { animation-duration: 3s; } }
