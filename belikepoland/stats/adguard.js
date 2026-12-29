@@ -52,7 +52,7 @@
     multi: false, multiKeys: [], userSorted: false,
     hideOff: localStorage.getItem(HIDE_OFF_KEY) === '1',
     calOpen: false, calMonth: null, calDays: {}, dayData: {}, calRange: false, rangeStart: null,
-    recent: null, keptToday: {}, shownPlan: null, ranks: {}, europe: () => null, budgetPlan: null,
+    recent: null, keptToday: {}, decidedToday: false, decisionsDay: null, shownPlan: null, ranks: {}, europe: () => null, budgetPlan: null,
     prop: { editing: false, picked: new Set(), showStay: false, busy: false, message: '' },
     collapsed: localStorage.getItem(COLLAPSE_KEY) === '1',
   };
@@ -185,7 +185,8 @@
   }
 
   // Kolumna Rank (Marek 2026-12-29): ranking z wybranego okresu, wsrod reklam widocznych w tabeli, ktore wtedy wydawaly.
-  // Rubryka z propozycjami ma wlasny ranking od startu, wiec ogladanie starych dni nie zmienia propozycji.
+  // Rubryka z propozycjami ma wlasny ranking (do dnia 3 od startu, od dnia 4 z ostatnich 3 pelnych dni), wiec
+  // ogladanie starych dni nie zmienia propozycji, a numer w tabeli moze byc inny niz w rubryce.
   function periodRanks() {
     if (!window.MM_PROPOSALS || !window.MM_SESSIONS || spendUnknown()) return {};
     const ads = visibleRows().map((r) => Object.assign({ adset_id: r.adset_id }, metrics(r))).filter((ad) => ad.spend > 0);
@@ -482,7 +483,8 @@
     if (Date.now() - updated > STALE_MS) return null;
     const today = todayKey(), first = String(c.day1).slice(0, 10);
     const day = Math.round((Date.parse(today) - Date.parse(first)) / DAY_MS) + 1;
-    if (day < 1) return null;
+    // bez dzisiejszych decyzji Marka nie ma propozycji, inaczej ta sama moglaby wrocic drugi raz
+    if (day < 1 || state.decisionsDay !== today) return null;
     const dates = [];
     for (let n = RECENT_DAYS; n >= 1; n--) dates.push(isoDay(Date.parse(today) - n * DAY_MS));
     const share = europeShare(window.MM_SESSIONS), totals = window.MM_ADSET_GROUPS || {};
@@ -500,7 +502,7 @@
     // potrzebny tylko w dniu 2: wszystko, co kampania wydala przed dzisiaj
     const day1Spend = totalSpend - state.rows.reduce((s, r) => s + Number(r.spend_today), 0);
     const budget = budgetPlan();
-    return window.MM_PROPOSALS.plan({ day, ads, totalSpend, day1Spend, kept: state.keptToday, planDays: budget.days, planTotal: budget.total });
+    return window.MM_PROPOSALS.plan({ day, ads, totalSpend, day1Spend, kept: state.keptToday, decidedToday: state.decidedToday, planDays: budget.days, planTotal: budget.total });
   }
 
   // Marek zatwierdza dokladnie to, co widzi: w trakcie edycji i zapisu plan sie nie zmienia.
@@ -529,7 +531,7 @@
       };
       // zapis decyzji to nauka na pozniej: gdy sie nie uda, reklamy i tak sa wylaczane
       const saved = await api('ad_proposals', { method: 'POST', body: JSON.stringify(record) }).then(() => true, () => false);
-      if (saved) Object.assign(state.keptToday, kept);
+      if (saved) { Object.assign(state.keptToday, kept); state.decidedToday = true; }
       message = chosen.length ? await waitUntilOff(chosen)
         : saved ? 'Saved: these ads stay on today.' : 'Could not save your choice. Nothing was turned off, try again.';
     } catch (err) {
@@ -652,7 +654,12 @@
           state.recent = {};
           recent.forEach((x) => { (state.recent[x.day] = state.recent[x.day] || {})[x.adset_id] = Number(x.spend); });
         }
-        if (decisions) state.keptToday = Object.assign({}, ...decisions.filter((x) => dayOf(x.created_at) === todayKey()).map((x) => x.kept));
+        if (decisions) {
+          const today = decisions.filter((x) => dayOf(x.created_at) === todayKey());
+          state.keptToday = Object.assign({}, ...today.map((x) => x.kept));
+          state.decidedToday = today.length > 0;
+          state.decisionsDay = todayKey();
+        }
         if (spendDays) state.calDays = Object.fromEntries(spendDays.filter((x) => Number(x.spend_usd) > 0).map((x) => [x.day, Number(x.spend_usd)]));
         state.campCmd = (cmds || [])[0] || null;
         state.ruleEnabled = !(sw && sw[0] && sw[0].rule_enabled === false);

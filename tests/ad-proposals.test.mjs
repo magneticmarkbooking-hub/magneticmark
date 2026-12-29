@@ -68,14 +68,92 @@ test('day 2 of a usual release goes down to 40 USD at most', () => {
   assert.equal(p.budgetAfter, 35);
 });
 
-test('day 3 drops ads over 0.30 USD in the last 2 days but keeps 20 USD a day', () => {
-  const good = () => ad(10, 50, 25, { days: [day(5, 25), day(5, 25)], today: day(2, 10) });
-  const bad = () => ad(10, 40, 20, { days: [day(5, 30), day(5, 10)], today: day(2, 5) });
-  const p = run(3, [good(), good(), good(), good(), bad(), bad()]);
-  assert.deepEqual(p.off.map((x) => x.code), ['over_limit', 'over_limit']);
-  const few = run(3, [good(), bad(), bad(), bad(), bad(), bad()]);
-  assert.equal(few.budgetAfter, 20);
-  assert.equal(few.stay.filter((x) => x.code === 'minimum').length, 3);
+// Dzien 3 wydania, 2026-12-30 o 00:07: [nazwa, wydatek, klikniecia, odsluchy] dnia 1 i dnia 2
+const DAY_3 = [['B33', 5.31, 20, 14, 5.88, 26, 11], ['B40', 6.48, 33, 19, 6.28, 37, 17], ['S14', 5.79, 19, 7, 6.56, 29, 17], ['S27', 5.5, 17, 11, 6.07, 24, 10],
+  ['S33', 5.38, 18, 10, 6.01, 20, 13], ['S40', 6.26, 20, 12, 6.09, 20, 10], ['S45', 5.11, 24, 7, 5.57, 32, 8], ['S58', 5.7, 16, 9, 5.98, 20, 13]];
+const full = (spend, clicks, listens) => ({ spend, clicks, listens });
+const withDays = (days, extra = {}) => {
+  const all = (key) => days.reduce((s, d) => s + d[key], 0);
+  return ad(all('spend'), all('clicks'), all('listens'), { days: days.slice(-3), ...extra });
+};
+
+test('day 3 proposes the lowest ads in the ranking, not one from the middle', () => {
+  const ads = DAY_3.map(([label, s1, c1, l1, s2, c2, l2]) => withDays([full(s1, c1, l1), full(s2, c2, l2)], { label }));
+  const p = run(3, ads, { day1Spend: 193.57, totalSpend: 262.23 });
+  assert.deepEqual(p.off.map((x) => [x.label, x.rank]), [['S40', 8], ['S58', 7]]);
+  assert.equal(p.budgetAfter, 30);
+  // klik 0,3005 pokazuje sie jako 0,30, wiec nie jest powyzej granicy
+  assert.equal(p.stay.find((x) => x.label === 'S33').reason, 'Higher in the ranking');
+  assert.ok(html(p, { editing: false, picked: new Set(), showStay: true, busy: false, message: '' }).includes('2 of 8 ads: click over $0.30 since start. So the 2 lowest ads in the ranking should go.'));
+});
+
+test('day 3 keeps 20 USD a day', () => {
+  const bad = () => withDays([full(5, 15, 10), full(5, 15, 10)]);
+  const p = run(3, [withDays([full(5, 25, 12), full(5, 25, 13)]), bad(), bad(), bad(), bad(), bad()]);
+  assert.equal(p.budgetAfter, 20);
+  assert.equal(p.stay.filter((x) => x.code === 'minimum').length, 3);
+});
+
+test('from day 3 every proposed ad ranks below every ad that stays', () => {
+  let seed = 7;
+  const random = (from, to) => { seed = (seed * 16807) % 2147483647; return from + (seed % (to - from + 1)); };
+  let proposed = 0;
+  for (let round = 0; round < 400; round++) {
+    const day = 3 + (round % 6);
+    const ads = Array.from({ length: random(5, 8) }, () => withDays(Array.from({ length: Math.min(3, day - 1) }, () => { const c = random(8, 30); return full(5, c, random(0, c)); }), { budget: [5, 5, 10, 15][random(0, 3)] }));
+    const p = run(day, ads);
+    proposed += p.off.length;
+    const stays = p.stay.filter((x) => x.code !== 'super').map((x) => x.rank);
+    p.off.forEach((x) => assert.ok(stays.every((rank) => rank < x.rank), `day ${day}: #${x.rank} is off, but a lower ad stays`));
+  }
+  assert.ok(proposed > 100);
+});
+
+test('from day 4 an expensive ad high in the ranking stays and the lowest one goes', () => {
+  const same = (s, c, l) => [full(s, c, l), full(s, c, l), full(s, c, l)];
+  const good = Array.from({ length: 4 }, () => withDays(same(5, 25, 12)));
+  const expensive = withDays(same(5, 15, 14)), lowest = withDays(same(5, 18, 3));
+  const p = run(8, good.concat(expensive, lowest));
+  assert.deepEqual(p.off.map((x) => x.adset_id), [lowest.adset_id]);
+  assert.equal(p.stay.find((x) => x.adset_id === expensive.adset_id).reason, 'Higher in the ranking, but click over $0.30 for 3 days in a row');
+});
+
+test('from day 4 the ranking uses the last 3 full days, not the good start', () => {
+  const week = (s, c, l) => [full(s, c, l), full(s, c, l), full(s, c, l)];
+  const steady = Array.from({ length: 4 }, () => withDays(week(5, 20, 9)));
+  const faded = ad(100, 600, 350, { label: 'Faded', days: week(5, 8, 3) });
+  const p = run(12, steady.concat(faded));
+  assert.deepEqual(p.off.map((x) => [x.label, x.rank, x.spend, x.clicks]), [['Faded', 5, 15, 24]]);
+  assert.ok(p.off[0].warning.includes('more expensive'));
+  assert.ok(html(p, { editing: false, picked: new Set(), showStay: false, busy: false, message: '' }).includes('Ranking from the last 3 full days'));
+});
+
+test('an ad without full days is new: no rank and never proposed', () => {
+  const week = [full(5, 10, 3), full(5, 10, 3), full(5, 10, 3)];
+  const fresh = ad(3, 1, 0, { label: 'Fresh', days: [full(0, 0, 0), full(0, 0, 0), full(3, 1, 0)] });
+  const p = run(10, [fresh].concat(Array.from({ length: 6 }, () => withDays(week))));
+  const row = p.stay.find((x) => x.label === 'Fresh');
+  assert.deepEqual([row.code, row.rank], ['new', null]);
+  assert.equal(p.budgetBefore, 35);
+  assert.ok(html(p, { editing: true, picked: new Set(), showStay: false, busy: false, message: '' }).includes('>New</strong>'));
+});
+
+test('a raised budget does not let a lower ad stay instead of a higher one', () => {
+  const ads = [[15, 40], [15, 35], [15, 30], [5, 25]].map(([budget, n]) => withDays([full(5, n, n / 5), full(5, n, n / 5)], { budget, label: String(n) }));
+  [2, 3].forEach((day) => assert.deepEqual(run(day, ads).off.map((x) => x.label), ['25', '30']));
+});
+
+test('after the campaign plan the box still shows numbers since start', () => {
+  const p = run(30, [ad(50, 250, 100, { days: [full(5, 25, 9), full(5, 25, 9), full(5, 25, 9)] })]);
+  assert.deepEqual([p.recent, p.off.concat(p.stay)[0].spend], [false, 50]);
+});
+
+test('one decision a day from day 3', () => {
+  const ads = Array.from({ length: 6 }, () => withDays([full(5, 10, 3), full(5, 10, 3)]));
+  assert.equal(run(3, ads).off.length, 2);
+  const after = run(3, ads, { decidedToday: true });
+  assert.equal(after.off.length, 0);
+  assert.equal(after.why, 'You already decided today. The next proposal comes tomorrow.');
 });
 
 test('from day 4 one or two bad days are not enough', () => {

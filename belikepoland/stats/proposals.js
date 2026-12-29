@@ -5,8 +5,11 @@
    - dzien 1: do 0,50 USD za klik zostaje; od 0,50 do 1 USD zostaje tylko, gdy odsluchow 30 s+ jest tyle,
      co klikniec (miniature ocenia Marek); powyzej 1 USD albo 0,50 USD bez klikniecia odpada,
    - dzien 2: zostaja najlepsze z rankingu, budzet do polowy dnia 1, najwyzej 40 USD,
-   - dzien 3: jak dzien 2 i odpada klik powyzej 0,30 USD z ostatnich 2 dni,
-   - od dnia 4: odpada dopiero po 3 dniach z rzedu powyzej 0,30 USD za klik,
+   - od dnia 3 odpadaja zawsze najnizsze w rankingu (Marek 2026-12-30: "raczej powinny to byc te najnizsze
+     w rankingu"); granica 0,30 USD za klik mowi tylko, ile ich odpada:
+     dzien 3 tyle, ile reklam ma klik powyzej 0,30 USD od startu (i najwyzej 40 USD dziennie),
+     od dnia 4 tyle, ile reklam ma 3 dni z rzedu powyzej 0,30 USD; ranking wtedy z ostatnich 3 pelnych dni,
+     jedna decyzja dziennie, a reklama bez pelnych dni w tym okresie jest za nowa do oceny,
    - klik do 0,15 USD od startu zawsze zostaje; budzet nie schodzi ponizej 20 USD dziennie,
    - klik podrozal: tylko ostrzezenie, o ile razy, bo koszt moze znowu spasc (Marek 2026-12-29),
    - po 28 dniach albo 1000 USD zostaja tylko reklamy z klikiem do 0,15 USD z ostatnich 3 dni.
@@ -16,7 +19,7 @@
 (function (root) {
   const RULES = {
     day1Click: 0.5, day1Max: 1, clickLimit: 0.3, clickSuper: 0.15, badDays: 3,
-    warnTimes: 1.5, clickNormal: 0.2, dailyMax: 40, dailyMin: 20, days: 28, totalBudget: 1000, lowEurope: 0.5,
+    recentFromDay: 4, warnTimes: 1.5, clickNormal: 0.2, dailyMax: 40, dailyMin: 20, days: 28, totalBudget: 1000, lowEurope: 0.5,
   };
   const EUROPE = new Set('AD AL AT BA BE BG BY CH CY CZ DE DK EE ES FI FO FR GB GG GI GR HR HU IE IM IS IT JE LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS SE SI SK SM UA VA XK'.split(' '));
 
@@ -52,7 +55,10 @@
     const order = scored.slice().sort(bestFirst).map((ad) => ad.adset_id);
     return scored.map((ad) => Object.assign(ad, { rank: order.indexOf(ad.adset_id) + 1 }));
   }
-  const isSuper = (ad) => { const c = clickCost(ad); return c != null && c <= RULES.clickSuper; };
+  const sinceStart = (ad) => ad.start || ad;
+  const isSuper = (ad) => { const c = clickCost(sinceStart(ad)); return c != null && c <= RULES.clickSuper; };
+  // Porownanie w pelnych centach, tak jak na ekranie: 0,3005 to dalej 0,30.
+  const overLimit = (cost) => cost != null && Math.round(cost * 100) > Math.round(RULES.clickLimit * 100);
 
   function judgeDay1(ad) {
     const cost = clickCost(ad);
@@ -66,11 +72,13 @@
   }
 
   // Najlepsze reklamy, ktorych budzety mieszcza sie w kwocie; klik do 0,15 USD zostaje zawsze.
+  // Gdy jedna sie nie zmiesci, nizsze od niej tez odpadaja, nawet z mniejszym budzetem.
   function judgeByBudget(ads, limit) {
     const kept = new Set();
-    let budget = 0;
+    let budget = 0, full = false;
     ads.slice().sort(bestFirst).forEach((ad) => {
-      if (!isSuper(ad) && budget + ad.budget > limit + 0.001) return;
+      full = full || (!isSuper(ad) && budget + ad.budget > limit + 0.001);
+      if (full && !isSuper(ad)) return;
       budget += ad.budget;
       kept.add(ad.adset_id);
     });
@@ -79,17 +87,23 @@
       : { off: true, code: 'weaker', reason: `Weaker than the best ads that fit ${usd(limit)} a day` });
   }
 
-  function judgeRecent(ad, days, code, text) {
-    const cost = days.length ? clickCost(total(days)) : null;
-    if (cost == null || cost <= RULES.clickLimit || isSuper(ad)) return null;
-    return { off: true, code, reason: `${text}: ${cost === Infinity ? 'no click' : 'click ' + usd(cost)}` };
-  }
-
-  function judgeLater(ad) {
+  const badStreak = (ad) => {
     const days = ad.days.slice(-RULES.badDays);
-    const bad = days.length === RULES.badDays && days.every((d) => { const c = clickCost(d); return c != null && c > RULES.clickLimit; });
-    if (bad && !isSuper(ad)) return { off: true, code: 'bad_days', reason: `Click over ${usd(RULES.clickLimit)} for ${RULES.badDays} days in a row` };
-    return { off: false, code: 'good', reason: 'No long bad streak' };
+    return days.length === RULES.badDays && days.every((d) => overLimit(clickCost(d)));
+  };
+
+  // Ile reklam jest za drogich (isBad), tyle najnizszych z rankingu odpada, nawet gdy za droga stoi wyzej.
+  function judgeLowest(ads, isBad, badText) {
+    const open = ads.filter((ad) => !isSuper(ad));
+    const count = open.filter(isBad).length;
+    const lowest = new Set(open.slice().sort((a, b) => bestFirst(b, a)).slice(0, count).map((ad) => ad.adset_id));
+    const judge = (ad) => {
+      if (lowest.has(ad.adset_id)) return { off: true, code: 'lowest', reason: 'Lowest in the ranking' + (isBad(ad) ? ', ' + badText : '') };
+      if (isSuper(ad)) return { off: false, code: 'super', reason: `Click at ${usd(RULES.clickSuper)} or less since start always stays` };
+      return { off: false, code: 'good', reason: isBad(ad) ? `Higher in the ranking, but ${badText}` : 'Higher in the ranking' };
+    };
+    const why = count ? `${count} of ${ads.length} ads: ${badText}. So the ${count === 1 ? 'lowest ad' : count + ' lowest ads'} in the ranking should go.` : '';
+    return { judge, why };
   }
 
   // Ostatnie 3 pelne dni wobec wszystkiego przed nimi. Klik do 0,20 USD jest dalej w normie, wiec bez ostrzezenia.
@@ -97,7 +111,8 @@
     const days = ad.days.slice(-RULES.badDays);
     if (days.length < RULES.badDays) return '';
     const last = total(days);
-    const before = { spend: ad.spend - last.spend - ad.today.spend, clicks: ad.clicks - last.clicks - ad.today.clicks };
+    const all = sinceStart(ad);
+    const before = { spend: all.spend - last.spend - ad.today.spend, clicks: all.clicks - last.clicks - ad.today.clicks };
     if (before.clicks <= 0 || before.spend <= 0 || last.spend < RULES.day1Click) return '';
     if (!last.clicks) return `no click in the last ${RULES.badDays} days, ${usd(last.spend)} spent`;
     const now = last.spend / last.clicks, then = before.spend / before.clicks;
@@ -124,27 +139,38 @@
 
   /* ads: wlaczone reklamy {adset_id, name, budget, spend, clicks, listens, europe, today, days}, liczby od startu,
      days = ostatnie pelne dni od najstarszego {spend, clicks, listens}, today = dzis do tej pory.
-     kept: {adset_id: kod}, reklamy zostawione dzis przez Marka, z tego samego powodu nie wracaja na liste. */
-  function plan({ day, ads: liveAds, day1Spend, totalSpend, kept, planDays = RULES.days, planTotal = RULES.totalBudget }) {
-    const ads = withRanking(liveAds);
+     kept: {adset_id: kod}, reklamy zostawione dzis przez Marka, z tego samego powodu nie wracaja na liste.
+     decidedToday: Marek juz dzis zdecydowal, od dnia 3 nastepna propozycja dopiero jutro. */
+  function plan({ day, ads: liveAds, day1Spend, totalSpend, kept, decidedToday, planDays = RULES.days, planTotal = RULES.totalBudget }) {
     const ended = day > planDays || totalSpend >= planTotal;
+    const recent = !ended && day >= RULES.recentFromDay, byRank = !ended && day >= 3;
+    const isNew = (ad) => byRank && !ad.days.slice(-RULES.badDays).every((d) => d.spend > 0);
+    // od dnia 4 ranking i liczby na liscie z ostatnich 3 pelnych dni, start = liczby od startu
+    const period = (ad) => (recent ? Object.assign({}, ad, total(ad.days.slice(-RULES.badDays)), { start: { spend: ad.spend, clicks: ad.clicks, listens: ad.listens } }) : ad);
+    const ads = withRanking(liveAds.filter((ad) => !isNew(ad)).map(period));
+    const fresh = liveAds.filter(isNew).map((ad) => Object.assign(period(ad), { score: 0, rank: null, places: null, off: false, code: 'new', reason: 'Too new to judge', warning: '' }));
     const limit = day === 2 ? Math.max(RULES.dailyMin, Math.min(RULES.dailyMax, day1Spend / 2)) : RULES.dailyMax;
-    let judge;
+    let judge, why = '';
     if (ended) judge = judgeAfterEnd;
     else if (day <= 1) judge = judgeDay1;
     else if (day === 2) judge = judgeByBudget(ads, limit);
-    else if (day === 3) {
+    else if (decidedToday) {
+      judge = () => ({ off: false, code: 'decided', reason: 'Stays on today' });
+      why = 'You already decided today. The next proposal comes tomorrow.';
+    } else if (day === 3) {
       const byBudget = judgeByBudget(ads, limit);
-      judge = (ad) => judgeRecent(ad, ad.days.slice(-1).concat(ad.today || []), 'over_limit', 'Last 2 days') || byBudget(ad);
-    } else judge = judgeLater;
-    let judged = ads.map((ad) => Object.assign({}, ad, judge(ad), { warning: priceWarning(ad) }));
+      const lowest = judgeLowest(ads, (ad) => overLimit(clickCost(ad)), `click over ${usd(RULES.clickLimit)} since start`);
+      judge = (ad) => { const j = lowest.judge(ad), b = byBudget(ad); return !j.off && b.off ? b : j; };
+      why = lowest.why;
+    } else ({ judge, why } = judgeLowest(ads, badStreak, `click over ${usd(RULES.clickLimit)} for ${RULES.badDays} days in a row`));
+    let judged = ads.map((ad) => Object.assign({}, ad, judge(ad), { warning: priceWarning(ad) })).concat(fresh);
     if (!ended && day >= 2) judged = keepMinimum(judged);
     judged.forEach((x) => {
       if (x.off && kept && kept[x.adset_id] === x.code) Object.assign(x, { off: false, code: 'kept', reason: `You kept it today (${x.reason})` });
     });
     const off = judged.filter((x) => x.off).sort((a, b) => bestFirst(b, a));
     const stay = judged.filter((x) => !x.off).sort(bestFirst);
-    return { day, ended, off, stay, budgetBefore: sum(ads, 'budget'), budgetAfter: sum(stay, 'budget') };
+    return { day, ended, off, stay, why, recent, budgetBefore: sum(judged, 'budget'), budgetAfter: sum(stay, 'budget') };
   }
 
   function numbers(ad) {
@@ -158,12 +184,12 @@
     const box = ui.editing ? `<input type="checkbox" data-propose="${esc(ad.adset_id)}" ${ui.picked.has(ad.adset_id) ? 'checked' : ''} aria-label="Turn off ${esc(ad.label)}">` : '';
     const thumb = ad.nn ? `<img src="thumbs/${esc(ad.nn)}.jpg" alt="" loading="lazy">` : '';
     const tag = ui.editing ? 'label' : 'div';
-    return `<li class="agp-item"><${tag}>${box}${thumb}<strong class="agp-rank">#${ad.rank}</strong><span><b>${esc(ad.label)}</b> <em>${esc(ad.reason)}</em><small>${numbers(ad)}</small><small>${placesText(ad.places)}</small></span></${tag}></li>`;
+    return `<li class="agp-item"><${tag}>${box}${thumb}<strong class="agp-rank">${ad.rank ? '#' + ad.rank : 'New'}</strong><span><b>${esc(ad.label)}</b> <em>${esc(ad.reason)}</em><small>${ad.start ? `Last ${RULES.badDays} days: ` : ''}${numbers(ad)}</small>${ad.places ? `<small>${placesText(ad.places)}</small>` : ''}</span></${tag}></li>`;
   }
 
   const ads = (k) => `${k} ad${k === 1 ? '' : 's'}`;
   const saveLabel = (n) => (n ? 'Turn off ' + ads(n) : 'Keep all ads on');
-  const LEGEND = `<p class="agp-note">Ranking since start, #1 is the best ad: the most 30 s+ listens at the lowest cost. Cost per listen counts ${WEIGHTS.listenCost}%, number of listens ${WEIGHTS.listens}%, cost per click ${WEIGHTS.clickCost}%, number of clicks ${WEIGHTS.clicks}%.</p>`;
+  const legend = (p) => `<p class="agp-note">Ranking ${p.recent ? `from the last ${RULES.badDays} full days` : 'since start'}, #1 is the best ad: the most 30 s+ listens at the lowest cost. Cost per listen counts ${WEIGHTS.listenCost}%, number of listens ${WEIGHTS.listens}%, cost per click ${WEIGHTS.clickCost}%, number of clicks ${WEIGHTS.clicks}%.</p>`;
 
   /* ui: {editing, picked: Set, showStay, busy, message} */
   function html(p, ui) {
@@ -173,9 +199,10 @@
     const title = `<div class="agp-head"><b>Proposal, day ${p.day}</b><span>${head}</span></div>`;
     const warnings = p.stay.concat(p.off).filter((ad) => ad.warning)
       .map((ad) => `<p class="agp-alert">⚠ <b>${esc(ad.label)}</b>: ${esc(ad.warning)}</p>`).join('');
-    const note = warnings + (ui.message ? `<p class="agp-note">${esc(ui.message)}</p>` : '');
+    const why = p.why ? `<p class="agp-note">${esc(p.why)}</p>` : '';
+    const note = why + warnings + (ui.message ? `<p class="agp-note">${esc(ui.message)}</p>` : '');
     if (ui.editing) {
-      return `<section class="agp">${title}${warnings}<p class="agp-note">Tick the ads to turn off. The rest stay on.</p>${LEGEND}
+      return `<section class="agp">${title}${why}${warnings}<p class="agp-note">Tick the ads to turn off. The rest stay on.</p>${legend(p)}
         <ul>${p.off.concat(p.stay).map((ad) => itemHtml(ad, ui)).join('')}</ul>
         <div class="agp-actions"><button type="button" class="agp-main" id="agpSave">${saveLabel(ui.picked.size)}</button>
         <button type="button" class="ag-tab" id="agpCancel">Cancel</button></div></section>`;
@@ -183,7 +210,7 @@
     const list = n ? `<ul>${p.off.map((ad) => itemHtml(ad, ui)).join('')}</ul>` : '';
     const stay = ui.showStay ? `<ul class="agp-stay">${p.stay.map((ad) => itemHtml(ad, ui)).join('')}</ul>` : '';
     const approve = n ? `<button type="button" class="agp-main" id="agpApprove" ${ui.busy ? 'disabled' : ''}>${ui.busy ? 'Turning off…' : 'Approve'}</button>` : '';
-    return `<section class="agp${n ? '' : ' agp-quiet'}">${title}${note}${n || ui.showStay ? LEGEND : ''}${list}
+    return `<section class="agp${n ? '' : ' agp-quiet'}">${title}${note}${n || ui.showStay ? legend(p) : ''}${list}
       <div class="agp-actions">${approve}
         <button type="button" class="ag-tab" id="agpEdit" ${ui.busy ? 'disabled' : ''}>Make changes</button>
         <button type="button" class="ag-tab" id="agpStay" aria-expanded="${ui.showStay}">${ui.showStay ? 'Hide' : 'Show'} ads that stay (${p.stay.length})</button></div>${stay}</section>`;
