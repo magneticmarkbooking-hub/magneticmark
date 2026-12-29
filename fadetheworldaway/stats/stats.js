@@ -79,24 +79,30 @@ function renderBarList(containerId, items, total) {
 
 // ===== Sesje: jedna osoba = jeden wynik, nawet jeśli zdarzeń było kilka =====
 // Wynik aplikacji w sesji: open > none > unknown (np. Anuluj, a potem "Open in browser").
+// viewAt, clickAt, openAt: pierwsze wejscie, klikniecie i otwarcie apki (dzien sesji w adguard.js).
+function earlier(a, b) {
+  return !a || (b && b < a) ? (b || a) : a;
+}
+
 function buildSessions(events) {
   const map = {};
   events.forEach((ev) => {
     const id = ev.session_id || ('ev_' + ev.id);
     const s = map[id] || (map[id] = {
       id, view: false, click: false, app: null, ret: null, leave: null,
-      device: ev.device_type, os: ev.os, inApp: ev.in_app_browser, country: ev.country, adset: adsetKey(ev)
+      device: ev.device_type, os: ev.os, inApp: ev.in_app_browser, country: ev.country, adset: adsetKey(ev),
+      viewAt: null, clickAt: null, openAt: null
     });
     if (!s.adset) s.adset = adsetKey(ev);
     if (!s.country && ev.country) s.country = ev.country;
     if (!s.os && ev.os) s.os = ev.os;
     switch (ev.event_type) {
-      case 'view': s.view = true; break;
-      case 'click': s.click = true; break;
+      case 'view': s.view = true; s.viewAt = earlier(s.viewAt, ev.created_at); break;
+      case 'click': s.click = true; s.clickAt = earlier(s.clickAt, ev.created_at); break;
       case 'leave': s.leave = ev.seconds; break;
       case 'app_return': s.ret = ev.seconds; break;
       case 'app_listen': s.bg30 = true; break;
-      case 'app_open': s.app = 'open'; if (!s.openDay) s.openDay = (ev.created_at || '').slice(0, 10); break;
+      case 'app_open': s.app = 'open'; s.openAt = earlier(s.openAt, ev.created_at); if (!s.openDay) s.openDay = (ev.created_at || '').slice(0, 10); break;
       case 'app_none': if (s.app !== 'open') s.app = 'none'; break;
       case 'app_unknown': if (!s.app) s.app = 'unknown'; break;
     }
@@ -423,6 +429,34 @@ async function loadStats() {
     return;
   }
 
+  dailyWindowOffset = 0;
+  renderStats(events);
+  const prevBtn = document.getElementById('dailyPrevBtn');
+  const nextBtn = document.getElementById('dailyNextBtn');
+  if (prevBtn) prevBtn.onclick = () => shiftDailyWindow(1);
+  if (nextBtn) nextBtn.onclick = () => shiftDailyWindow(-1);
+}
+
+// Nowe zdarzenia bez przeladowania strony (wola adguard.js co minute, 2026-12-29): wydatek i klikniecia
+// w tabeli reklam odswiezaja sie co minute, wiec odsluchy tez musza. Ostatnie ID pobieramy z zapasem,
+// bo zdarzenia zapisane w tej samej chwili moga dojsc nie po kolei.
+const REFRESH_ID_OVERLAP = 200;
+async function refreshStats() {
+  if (!statsLoaded) return;
+  const known = new Set(dailyEventsCache.map((e) => e.id));
+  const lastId = dailyEventsCache.reduce((max, e) => Math.max(max, e.id), 0);
+  const fresh = (await sbFetchAll(`release_events?release_slug=eq.${encodeURIComponent(RELEASE_SLUG)}&id=gt.${Math.max(0, lastId - REFRESH_ID_OVERLAP)}&select=${EVENT_COLUMNS}`))
+    .filter((e) => !known.has(e.id));
+  if (!fresh.length) return;
+  renderStats(fresh.concat(dailyEventsCache).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')));
+}
+
+let statsLoaded = false;
+function renderStats(events) {
+  const noteEl = document.getElementById('statsNote');
+  statsLoaded = true;
+  // przed tabela reklam: ta z kolei budzi adguard.js
+  dailyEventsCache = events;
   const views = events.filter((e) => e.event_type === 'view');
   const clicks = events.filter((e) => e.event_type === 'click');
   document.getElementById('totalViews').textContent = views.length;
@@ -445,13 +479,7 @@ async function loadStats() {
   renderAdsetTable(sessions);
   renderQlPanel(sessions);
 
-  dailyEventsCache = events;
-  dailyWindowOffset = 0;
   renderDailyChart();
-  const prevBtn = document.getElementById('dailyPrevBtn');
-  const nextBtn = document.getElementById('dailyNextBtn');
-  if (prevBtn) prevBtn.onclick = () => shiftDailyWindow(1);
-  if (nextBtn) nextBtn.onclick = () => shiftDailyWindow(-1);
 
   document.getElementById('lastUpdated').textContent =
     'Updated ' + new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });

@@ -69,8 +69,10 @@
         <div class="ag-period">
           <button class="ag-tab active" data-period="today">Today</button>
           <button class="ag-tab" data-period="total">Since start</button>
+          <button class="ag-tab" id="agCalBtn" type="button" aria-expanded="false" aria-controls="agCal">📅 Calendar</button>
         </div>
       </div>
+      <div class="ag-cal" id="agCal" hidden></div>
       <div class="table-scroll" id="agTable">
         <p class="empty-state">No data yet</p>
       </div>
