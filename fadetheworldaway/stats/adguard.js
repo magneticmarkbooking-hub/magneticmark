@@ -35,8 +35,8 @@
     budget: ['Budget changed', 'czeka'],
   };
   // Kolumny do sortowania po kilku naraz i kierunek na start (1: od najmniejszych, -1: od najwiekszych)
-  const DEFAULT_DIR = { budget: -1, spend: -1, clicks: -1, cpr: 1, listens: -1, cpl: 1, rate: -1, views: -1 };
-  const COLUMN_LABEL = { budget: 'Budget/day', spend: 'Spend', clicks: 'Button clicks', cpr: 'Cost per click', listens: 'Listens 30 s+', cpl: 'Cost per listen', rate: 'Listen rate', views: 'Views' };
+  const DEFAULT_DIR = { rank: 1, budget: -1, spend: -1, clicks: -1, cpr: 1, listens: -1, cpl: 1, rate: -1, views: -1 };
+  const COLUMN_LABEL = { rank: 'Rank', budget: 'Budget/day', spend: 'Spend', clicks: 'Button clicks', cpr: 'Cost per click', listens: 'Listens 30 s+', cpl: 'Cost per listen', rate: 'Listen rate', views: 'Views' };
   const TZ = 'Europe/Warsaw';
   const DAY_MS = 24 * 3600 * 1000;
   const PAGE_ROWS = 1000;                    // Supabase oddaje najwyzej tyle wierszy naraz
@@ -52,7 +52,7 @@
     multi: false, multiKeys: [], userSorted: false,
     hideOff: localStorage.getItem(HIDE_OFF_KEY) === '1',
     calOpen: false, calMonth: null, calDays: {}, dayData: {}, calRange: false, rangeStart: null,
-    recent: null, keptToday: {}, shownPlan: null,
+    recent: null, keptToday: {}, shownPlan: null, ranks: {},
     prop: { editing: false, picked: new Set(), showStay: false, busy: false, message: '' },
     collapsed: localStorage.getItem(COLLAPSE_KEY) === '1',
   };
@@ -153,6 +153,7 @@
       spend, clicks, cpr: clicks > 0 && spend > 0 ? spend / clicks : null,
       listens: s.listens, cpl: s.listens > 0 && spend > 0 ? spend / s.listens : null,
       views: s.views, budget: r.daily_budget == null ? null : Number(r.daily_budget),
+      rank: adOn(r) && state.ranks[r.adset_id] || null,
       rate: s.clicks ? s.listens / s.clicks : null, ctr: pctTxt(s.clicks, s.views),
     };
   }
@@ -247,7 +248,7 @@
       <span class="ag-chip">Listens 30 s+ <b>${listens}</b></span>
       <span class="ag-chip">Cost per listen <b>${listens && spend ? usd(spend / listens) : '—'}</b></span>
     </div>
-    <p class="panel-foot">${day1} All numbers follow the chosen period (Today, Since start or dates from the calendar); a visit counts on the day of its click. Meta spend lags 5 to 15 minutes. Click a header to sort, a budget to change it.</p>`;
+    <p class="panel-foot">${day1} All numbers follow the chosen period (Today, Since start or dates from the calendar); a visit counts on the day of its click. Meta spend lags 5 to 15 minutes. Rank is always since start. Click a header to sort, a budget to change it.</p>`;
   }
 
   // Pasek nad tabela: chowanie wylaczonych i sortowanie po kilku kolumnach.
@@ -427,7 +428,7 @@
       else dropColumn(key);
       return;
     }
-    state.sortDir = state.sortKey === key ? -state.sortDir : (key === 'name' ? 1 : -1);
+    state.sortDir = state.sortKey === key ? -state.sortDir : (key === 'name' || key === 'rank' ? 1 : -1);
     state.sortKey = key;
     state.userSorted = true;
   }
@@ -492,6 +493,8 @@
   function proposalHtml() {
     const frozen = (state.prop.editing || state.prop.busy) && state.shownPlan;
     if (!frozen) state.shownPlan = proposalPlan();
+    // numer w rankingu dla kolumny Rank: od startu, wsrod wlaczonych reklam
+    state.ranks = state.shownPlan ? Object.fromEntries(state.shownPlan.stay.concat(state.shownPlan.off).map((ad) => [ad.adset_id, ad.rank])) : {};
     return state.shownPlan ? window.MM_PROPOSALS.html(state.shownPlan, state.prop) : '';
   }
 
@@ -558,12 +561,6 @@
     if (save) save.textContent = window.MM_PROPOSALS.saveLabel(state.prop.picked.size);
   }
 
-  // Numer reklamy w rankingu propozycji (od startu, wsrod wlaczonych).
-  function rankHtml(r) {
-    const ad = state.shownPlan && adOn(r) && state.shownPlan.stay.concat(state.shownPlan.off).find((x) => x.adset_id === r.adset_id);
-    return ad ? ` <span class="ag-rank" title="Ranking since start among the ads that are on, #1 is the best">#${ad.rank}</span>` : '';
-  }
-
   function rowHtml(r) {
     const m = metrics(r), on = adOn(r), busy = state.pending[r.adset_id];
     const nn = numberOf(r.name);
@@ -574,8 +571,9 @@
       <td><label class="ag-switch" title="${on ? 'Pause' : 'Turn on'} this ad">
         <input type="checkbox" data-adset="${esc(r.adset_id)}" ${on ? 'checked' : ''} ${busy ? 'disabled' : ''}><span></span></label>
         ${busy ? '<br><small>saving…</small>' : ''}</td>
+      <td class="ag-rank" title="Ranking since start among the ads that are on, #1 is the best">${m.rank ? '#' + m.rank : '—'}</td>
       <td>${thumb}</td>
-      <td class="ag-left" title="${esc(r.name)}">${esc(shortName(r.name))}${rankHtml(r)}<br><small>${esc(r.ad_effective_status || r.effective_status || '')}</small></td>
+      <td class="ag-left" title="${esc(r.name)}">${esc(shortName(r.name))}<br><small>${esc(r.ad_effective_status || r.effective_status || '')}</small></td>
       <td><button class="ag-budget" data-budget="${esc(r.adset_id)}" title="Change daily budget" ${busy ? 'disabled' : ''}>${m.budget == null ? '—' : usd(m.budget)}</button></td>
       <td>${m.spend == null ? '—' : usd(m.spend)}</td><td>${m.clicks}</td><td>${m.cpr == null ? '—' : usd(m.cpr)}</td>
       <td class="col-key">${m.listens}</td><td>${m.cpl == null ? '—' : usd(m.cpl)}</td>
@@ -598,9 +596,9 @@
     const missing = unsaved.length ? `<p class="empty-state">Spend per ad is not saved yet for ${esc(unsaved.map(dayLabel).join(', '))}. It updates every 30 minutes.</p>` : '';
     const changes = !dates ? 'Guard' : state.period.includes('..') ? 'Changes in these days' : 'Changes that day';
     const rows = sortedRows();
-    const body = rows.length ? rows.map(rowHtml).join('') : '<tr><td colspan="13" class="empty-state">All ads are turned off. Click "Show turned off ads" to see them.</td></tr>';
+    const body = rows.length ? rows.map(rowHtml).join('') : '<tr><td colspan="14" class="empty-state">All ads are turned off. Click "Show turned off ads" to see them.</td></tr>';
     const table = state.collapsed ? '' : `${toolsHtml()}<table class="adset-table ag-table"><thead><tr>
-      ${th('on', dates ? 'Ad on now' : 'Ad on')}<th></th>${th('name', 'Ad set', 'ag-left')}${th('budget', 'Budget/day')}${th('spend', 'Spend')}${th('clicks', 'Button clicks')}${th('cpr', 'Cost per click')}
+      ${th('on', dates ? 'Ad on now' : 'Ad on')}${th('rank', 'Rank')}<th></th>${th('name', 'Ad set', 'ag-left')}${th('budget', 'Budget/day')}${th('spend', 'Spend')}${th('clicks', 'Button clicks')}${th('cpr', 'Cost per click')}
       ${th('listens', 'Listens 30 s+', 'col-key')}${th('cpl', 'Cost per listen')}${th('rate', 'Listen rate')}${th('views', 'Views')}<th>CTR</th><th class="ag-left">${changes}</th>
       </tr></thead><tbody>${body}</tbody></table>`;
     el.innerHTML = top + summaryHtml() + missing + table;
