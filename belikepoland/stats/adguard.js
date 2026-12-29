@@ -256,7 +256,7 @@
       <span class="ag-chip">Listens 30 s+ <b>${listens}</b></span>
       <span class="ag-chip">Cost per listen <b>${listens && spend ? usd(spend / listens) : '—'}</b></span>
     </div>
-    <p class="panel-foot">${day1} All numbers follow the chosen period (Today, Since start or dates from the calendar); a visit counts on the day of its click. Meta spend lags 5 to 15 minutes. Rank compares the ads shown in the table in that period. Click a header to sort, a budget to change it.</p>`;
+    <p class="panel-foot">${day1} All numbers follow the chosen period (Today, Since start or dates from the calendar); a visit counts on the day of its click. Meta spend lags 5 to 15 minutes. Rank compares the ads shown in the table in that period. Click a header to sort, a budget to change it, an ad to see its trend.</p>`;
   }
 
   // Pasek nad tabela: chowanie wylaczonych i sortowanie po kilku kolumnach.
@@ -579,7 +579,7 @@
         ${busy ? '<br><small>saving…</small>' : ''}</td>
       <td class="ag-rank" title="Ranking of the ads in this table for the chosen period: the most listens at the lowest cost, #1 is the best">${m.rank ? '#' + m.rank : '—'}</td>
       <td>${thumb}</td>
-      <td class="ag-left" title="${esc(r.name)}">${esc(shortName(r.name))}<br><small>${esc(r.ad_effective_status || r.effective_status || '')}</small></td>
+      <td class="ag-left"><button type="button" class="ag-name" aria-haspopup="dialog">${esc(shortName(r.name))}</button><br><small>${esc(r.ad_effective_status || r.effective_status || '')}</small></td>
       <td><button class="ag-budget" data-budget="${esc(r.adset_id)}" title="Change daily budget" ${busy ? 'disabled' : ''}>${m.budget == null ? '—' : usd(m.budget)}</button></td>
       <td>${m.spend == null ? '—' : usd(m.spend)}</td><td>${m.clicks}</td><td>${m.cpr == null ? '—' : usd(m.cpr)}</td>
       <td class="col-key">${m.listens}</td><td>${m.cpl == null ? '—' : usd(m.cpl)}</td>
@@ -609,6 +609,7 @@
       ${th('listens', 'Listens 30 s+', 'col-key')}${th('cpl', 'Cost per listen')}${th('rate', 'Listen rate')}${th('views', 'Views')}<th>CTR</th><th class="ag-left">${changes}</th>
       </tr></thead><tbody>${body}</tbody></table>`;
     el.innerHTML = top + summaryHtml() + missing + table;
+    document.dispatchEvent(new Event('mm-ag-render'));
   }
 
   // Pozostale zrodla (link w bio itp.) zostaja w starej tabeli "Ad sets and sources", bez ad setow z tej tabeli.
@@ -737,6 +738,13 @@
     } catch (err) { window.alert('Could not change the guard. Try again.'); }
     await load();
   }
+
+  // Dla okienka z trendem reklamy (trend.js).
+  window.MM_AG = {
+    api, label: (r) => shortName(r.name), number: (r) => numberOf(r.name), today: todayKey,
+    row: (id) => state.rows.find((r) => r.adset_id === id), groups: (day) => groupsBetween(day, day),
+    firstDay: () => (state.campaign ? String(state.campaign.day1).slice(0, 10) : null),
+  };
 
   document.addEventListener('DOMContentLoaded', () => {
     const panel = document.getElementById('agPanel');
