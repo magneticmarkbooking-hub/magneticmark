@@ -10,8 +10,9 @@
    - klik do 0,15 USD od startu zawsze zostaje; budzet nie schodzi ponizej 20 USD dziennie,
    - klik podrozal: tylko ostrzezenie, o ile razy, bo koszt moze znowu spasc (Marek 2026-12-29),
    - po 28 dniach albo 1000 USD zostaja tylko reklamy z klikiem do 0,15 USD z ostatnich 3 dni.
-   Ranking (Marek 2026-12-29): najtanszy klik i odsluch oraz najwiecej klikniec i odsluchow. Kazda reklama
-   dostaje miejsce w kazdej z tych czterech liczb, najmniejsza suma miejsc to numer 1. */
+   Ranking (Marek 2026-12-29): "zalezy nam na maksymalizacji odsluchow przy najnizszym koszcie". Kazda reklama
+   dostaje w czterech liczbach procent najlepszej (koszt 0,40 przy najlepszym 0,20 to 50%), razy waga z WEIGHTS.
+   Procent zamiast samych miejsc, bo miejsca gubia to, czy roznica jest mala, czy duza. */
 (function (root) {
   const RULES = {
     day1Click: 0.5, day1Max: 1, clickLimit: 0.3, clickSuper: 0.15, badDays: 3,
@@ -24,17 +25,30 @@
   // Koszt klikniecia; wydatek bez klikniecia to nieskonczonosc, brak wydatku nie jest oceniany (null).
   const clickCost = (x) => (x.spend > 0 ? (x.clicks > 0 ? x.spend / x.clicks : Infinity) : null);
   const listenCost = (x) => (x.spend > 0 && x.listens > 0 ? x.spend / x.listens : Infinity);
-  const RANKING = [(x) => clickCost(x) ?? Infinity, listenCost, (x) => -x.clicks, (x) => -x.listens];
+  // Wagi w procentach, razem 100.
+  const WEIGHTS = { listenCost: 40, listens: 25, clickCost: 20, clicks: 15 };
+  const RANKING = [
+    { weight: WEIGHTS.listenCost, cost: true, value: listenCost },
+    { weight: WEIGHTS.listens, value: (x) => x.listens },
+    { weight: WEIGHTS.clickCost, cost: true, value: (x) => clickCost(x) ?? Infinity },
+    { weight: WEIGHTS.clicks, value: (x) => x.clicks },
+  ];
+  // Jak blisko najlepszej reklamy, od 0 do 1; brak klikniec albo odsluchow to 0.
+  const closeness = (mine, best, cost) => (cost ? (Number.isFinite(mine) ? best / mine : 0) : (best > 0 ? mine / best : 0));
   const sum = (list, key) => list.reduce((s, x) => s + Number(x[key] || 0), 0);
   const total = (days) => ({ spend: sum(days, 'spend'), clicks: sum(days, 'clicks'), listens: sum(days, 'listens') });
-  const bestFirst = (a, b) => a.score - b.score || listenCost(a) - listenCost(b) || 0;
+  const bestFirst = (a, b) => b.score - a.score || b.listens - a.listens || b.clicks - a.clicks;
 
-  // Miejsca reklamy w czterech liczbach, ich suma (score) i numer w rankingu (rank, 1 = najlepsza).
+  // Wynik od 0 do 100 (score), numer w rankingu (rank, 1 = najlepsza) i miejsca w kazdej z czterech liczb.
   function withRanking(ads) {
-    const scored = ads.map((ad) => {
-      const places = RANKING.map((value) => 1 + ads.filter((other) => value(other) < value(ad)).length);
-      return Object.assign({}, ad, { places, score: places.reduce((a, b) => a + b, 0) });
+    const factors = RANKING.map((f) => {
+      const values = ads.map(f.value);
+      return Object.assign({ best: f.cost ? Math.min(...values) : Math.max(...values) }, f);
     });
+    const scored = ads.map((ad) => Object.assign({}, ad, {
+      score: factors.reduce((s, f) => s + f.weight * closeness(f.value(ad), f.best, f.cost), 0),
+      places: factors.map((f) => 1 + ads.filter((other) => (f.cost ? f.value(other) < f.value(ad) : f.value(other) > f.value(ad))).length),
+    }));
     const order = scored.slice().sort(bestFirst).map((ad) => ad.adset_id);
     return scored.map((ad) => Object.assign(ad, { rank: order.indexOf(ad.adset_id) + 1 }));
   }
@@ -138,7 +152,7 @@
     return `${usd(ad.spend)} spent · ${ad.clicks} clicks${ad.clicks ? ' at ' + usd(ad.spend / ad.clicks) : ''} · ${ad.listens} listens${ad.listens ? ' at ' + usd(ad.spend / ad.listens) : ''}${eu}`;
   }
 
-  const placesText = ([click, listen, clicks, listens]) => `Click cost #${click} · listen cost #${listen} · clicks #${clicks} · listens #${listens}`;
+  const placesText = ([listen, listens, click, clicks]) => `Listen cost #${listen} · listens #${listens} · click cost #${click} · clicks #${clicks}`;
 
   function itemHtml(ad, ui) {
     const box = ui.editing ? `<input type="checkbox" data-propose="${esc(ad.adset_id)}" ${ui.picked.has(ad.adset_id) ? 'checked' : ''} aria-label="Turn off ${esc(ad.label)}">` : '';
@@ -149,7 +163,7 @@
 
   const ads = (k) => `${k} ad${k === 1 ? '' : 's'}`;
   const saveLabel = (n) => (n ? 'Turn off ' + ads(n) : 'Keep all ads on');
-  const LEGEND = '<p class="agp-note">Ranking: #1 is the best ad. It counts cost per click, cost per listen, number of clicks and number of listens together, since start.</p>';
+  const LEGEND = `<p class="agp-note">Ranking since start, #1 is the best ad: the most 30 s+ listens at the lowest cost. Cost per listen counts ${WEIGHTS.listenCost}%, number of listens ${WEIGHTS.listens}%, cost per click ${WEIGHTS.clickCost}%, number of clicks ${WEIGHTS.clicks}%.</p>`;
 
   /* ui: {editing, picked: Set, showStay, busy, message} */
   function html(p, ui) {
@@ -175,5 +189,5 @@
         <button type="button" class="ag-tab" id="agpStay" aria-expanded="${ui.showStay}">${ui.showStay ? 'Hide' : 'Show'} ads that stay (${p.stay.length})</button></div>${stay}</section>`;
   }
 
-  root.MM_PROPOSALS = { plan, html, saveLabel, withRanking, RULES, EUROPE };
+  root.MM_PROPOSALS = { plan, html, saveLabel, withRanking, RULES, WEIGHTS, EUROPE };
 })(typeof window !== 'undefined' ? window : globalThis);

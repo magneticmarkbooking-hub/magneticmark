@@ -577,7 +577,7 @@
       <td><label class="ag-switch" title="${on ? 'Pause' : 'Turn on'} this ad">
         <input type="checkbox" data-adset="${esc(r.adset_id)}" ${on ? 'checked' : ''} ${busy ? 'disabled' : ''}><span></span></label>
         ${busy ? '<br><small>saving…</small>' : ''}</td>
-      <td class="ag-rank" title="Ranking of the ads in this table for the chosen period, #1 is the best">${m.rank ? '#' + m.rank : '—'}</td>
+      <td class="ag-rank" title="Ranking of the ads in this table for the chosen period: the most listens at the lowest cost, #1 is the best">${m.rank ? '#' + m.rank : '—'}</td>
       <td>${thumb}</td>
       <td class="ag-left" title="${esc(r.name)}">${esc(shortName(r.name))}<br><small>${esc(r.ad_effective_status || r.effective_status || '')}</small></td>
       <td><button class="ag-budget" data-budget="${esc(r.adset_id)}" title="Change daily budget" ${busy ? 'disabled' : ''}>${m.budget == null ? '—' : usd(m.budget)}</button></td>

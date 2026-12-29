@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 await import('../fadetheworldaway/stats/proposals.js');
-const { plan, html, withRanking } = globalThis.MM_PROPOSALS;
+const { plan, html, withRanking, WEIGHTS } = globalThis.MM_PROPOSALS;
 
 let id = 0;
 const ad = (spend, clicks, listens, extra = {}) => ({ adset_id: String(++id), label: 'Ad ' + id, nn: '01', budget: 5, spend, clicks, listens, europe: 0.7, today: { spend: 0, clicks: 0, listens: 0 }, days: [], ...extra });
@@ -23,11 +23,29 @@ test('day 2 proposes exactly the ads Marek turned off by hand', () => {
   assert.equal(p.budgetAfter, 40);
 });
 
-test('ranking gives number 1 to the ad that is best in all four numbers', () => {
+test('ranking gives number 1 to the ad with the most listens at the lowest cost', () => {
   const ads = DAY_2.map(([s, c, l]) => ad(s, c, l));
   const p = run(2, ads, { day1Spend: 193.57 });
-  assert.deepEqual([p.stay[0].spend, p.stay[0].rank, p.stay[0].places], [9.63, 1, [2, 1, 1, 1]]);
+  assert.deepEqual([p.stay[0].spend, p.stay[0].rank, p.stay[0].places], [9.63, 1, [1, 1, 2, 1]]);
   assert.deepEqual(p.stay.concat(p.off).map((x) => x.rank).sort((a, b) => a - b), ads.map((_, i) => i + 1));
+});
+
+test('listens weigh more than clicks and the weights add up to 100', () => {
+  assert.equal(Object.values(WEIGHTS).reduce((a, b) => a + b, 0), 100);
+  const cheapClicks = { adset_id: 'clicks', spend: 9, clicks: 45, listens: 11 }, listens = { adset_id: 'listens', spend: 9, clicks: 30, listens: 18 };
+  assert.deepEqual(withRanking([cheapClicks, listens]).sort((a, b) => a.rank - b.rank).map((x) => x.adset_id), ['listens', 'clicks']);
+});
+
+test('a small difference in cost moves the score a little, not a whole place', () => {
+  const [a, b, c] = withRanking([[10, 50, 25], [10, 49, 24.9], [10, 25, 12]].map(([spend, clicks, n], i) => ({ adset_id: String(i), spend, clicks, listens: n })));
+  assert.equal(a.score, 100);
+  assert.ok(b.score > 98 && c.score < 55);
+});
+
+test('an ad without clicks or listens gets zero, not an error', () => {
+  const [none, some] = withRanking([{ adset_id: 'n', spend: 1, clicks: 0, listens: 0 }, { adset_id: 's', spend: 1, clicks: 1, listens: 0 }]);
+  assert.deepEqual([none.score, none.rank, some.rank], [0, 2, 1]);
+  assert.ok(Number.isFinite(some.score));
 });
 
 test('ranking follows the numbers of the chosen period', () => {
