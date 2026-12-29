@@ -153,7 +153,7 @@
       spend, clicks, cpr: clicks > 0 && spend > 0 ? spend / clicks : null,
       listens: s.listens, cpl: s.listens > 0 && spend > 0 ? spend / s.listens : null,
       views: s.views, budget: r.daily_budget == null ? null : Number(r.daily_budget),
-      rank: adOn(r) && state.ranks[r.adset_id] || null,
+      rank: state.ranks[r.adset_id] || null,
       rate: s.clicks ? s.listens / s.clicks : null, ctr: pctTxt(s.clicks, s.views),
     };
   }
@@ -177,6 +177,14 @@
       })
       .sort((a, b) => a.sum - b.sum || a.first - b.first || b.spend - a.spend)
       .map((x) => x.row);
+  }
+
+  // Kolumna Rank (Marek 2026-12-29): ranking z wybranego okresu, wsrod reklam widocznych w tabeli, ktore wtedy wydawaly.
+  // Rubryka z propozycjami ma wlasny ranking od startu, wiec ogladanie starych dni nie zmienia propozycji.
+  function periodRanks() {
+    if (!window.MM_PROPOSALS || !window.MM_SESSIONS || spendUnknown()) return {};
+    const ads = visibleRows().map((r) => Object.assign({ adset_id: r.adset_id }, metrics(r))).filter((ad) => ad.spend > 0);
+    return Object.fromEntries(window.MM_PROPOSALS.withRanking(ads).map((ad) => [ad.adset_id, ad.rank]));
   }
 
   function sortedRows() {
@@ -248,7 +256,7 @@
       <span class="ag-chip">Listens 30 s+ <b>${listens}</b></span>
       <span class="ag-chip">Cost per listen <b>${listens && spend ? usd(spend / listens) : '—'}</b></span>
     </div>
-    <p class="panel-foot">${day1} All numbers follow the chosen period (Today, Since start or dates from the calendar); a visit counts on the day of its click. Meta spend lags 5 to 15 minutes. Rank is always since start. Click a header to sort, a budget to change it.</p>`;
+    <p class="panel-foot">${day1} All numbers follow the chosen period (Today, Since start or dates from the calendar); a visit counts on the day of its click. Meta spend lags 5 to 15 minutes. Rank compares the ads shown in the table in that period. Click a header to sort, a budget to change it.</p>`;
   }
 
   // Pasek nad tabela: chowanie wylaczonych i sortowanie po kilku kolumnach.
@@ -493,8 +501,6 @@
   function proposalHtml() {
     const frozen = (state.prop.editing || state.prop.busy) && state.shownPlan;
     if (!frozen) state.shownPlan = proposalPlan();
-    // numer w rankingu dla kolumny Rank: od startu, wsrod wlaczonych reklam
-    state.ranks = state.shownPlan ? Object.fromEntries(state.shownPlan.stay.concat(state.shownPlan.off).map((ad) => [ad.adset_id, ad.rank])) : {};
     return state.shownPlan ? window.MM_PROPOSALS.html(state.shownPlan, state.prop) : '';
   }
 
@@ -571,7 +577,7 @@
       <td><label class="ag-switch" title="${on ? 'Pause' : 'Turn on'} this ad">
         <input type="checkbox" data-adset="${esc(r.adset_id)}" ${on ? 'checked' : ''} ${busy ? 'disabled' : ''}><span></span></label>
         ${busy ? '<br><small>saving…</small>' : ''}</td>
-      <td class="ag-rank" title="Ranking since start among the ads that are on, #1 is the best">${m.rank ? '#' + m.rank : '—'}</td>
+      <td class="ag-rank" title="Ranking of the ads in this table for the chosen period, #1 is the best">${m.rank ? '#' + m.rank : '—'}</td>
       <td>${thumb}</td>
       <td class="ag-left" title="${esc(r.name)}">${esc(shortName(r.name))}<br><small>${esc(r.ad_effective_status || r.effective_status || '')}</small></td>
       <td><button class="ag-budget" data-budget="${esc(r.adset_id)}" title="Change daily budget" ${busy ? 'disabled' : ''}>${m.budget == null ? '—' : usd(m.budget)}</button></td>
@@ -595,6 +601,7 @@
     const unsaved = missingDays();
     const missing = unsaved.length ? `<p class="empty-state">Spend per ad is not saved yet for ${esc(unsaved.map(dayLabel).join(', '))}. It updates every 30 minutes.</p>` : '';
     const changes = !dates ? 'Guard' : state.period.includes('..') ? 'Changes in these days' : 'Changes that day';
+    state.ranks = periodRanks();
     const rows = sortedRows();
     const body = rows.length ? rows.map(rowHtml).join('') : '<tr><td colspan="14" class="empty-state">All ads are turned off. Click "Show turned off ads" to see them.</td></tr>';
     const table = state.collapsed ? '' : `${toolsHtml()}<table class="adset-table ag-table"><thead><tr>

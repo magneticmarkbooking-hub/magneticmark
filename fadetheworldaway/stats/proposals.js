@@ -159,5 +159,5 @@
         <button type="button" class="ag-tab" id="agpStay" aria-expanded="${ui.showStay}">${ui.showStay ? 'Hide' : 'Show'} ads that stay (${p.stay.length})</button></div>${stay}</section>`;
   }
 
-  root.MM_PROPOSALS = { plan, html, saveLabel, RULES, EUROPE };
+  root.MM_PROPOSALS = { plan, html, saveLabel, withRanking, RULES, EUROPE };
 })(typeof window !== 'undefined' ? window : globalThis);

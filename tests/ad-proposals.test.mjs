@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 await import('../fadetheworldaway/stats/proposals.js');
-const { plan, html } = globalThis.MM_PROPOSALS;
+const { plan, html, withRanking } = globalThis.MM_PROPOSALS;
 
 let id = 0;
 const ad = (spend, clicks, listens, extra = {}) => ({ adset_id: String(++id), label: 'Ad ' + id, nn: '01', budget: 5, spend, clicks, listens, europe: 0.7, today: { spend: 0, clicks: 0, listens: 0 }, days: [], ...extra });
@@ -28,6 +28,13 @@ test('ranking gives number 1 to the ad that is best in all four numbers', () => 
   const p = run(2, ads, { day1Spend: 193.57 });
   assert.deepEqual([p.stay[0].spend, p.stay[0].rank, p.stay[0].places], [9.63, 1, [2, 1, 1, 1]]);
   assert.deepEqual(p.stay.concat(p.off).map((x) => x.rank).sort((a, b) => a - b), ads.map((_, i) => i + 1));
+});
+
+test('ranking follows the numbers of the chosen period', () => {
+  const week = (a, b) => Object.fromEntries(withRanking([{ adset_id: 'a', ...a }, { adset_id: 'b', ...b }]).map((x) => [x.adset_id, x.rank]));
+  const strong = { spend: 20, clicks: 100, listens: 50 }, weak = { spend: 20, clicks: 60, listens: 20 };
+  assert.deepEqual(week(strong, weak), { a: 1, b: 2 });
+  assert.deepEqual(week(weak, strong), { a: 2, b: 1 });
 });
 
 test('day 1 follows the click cost lessons', () => {
