@@ -63,11 +63,11 @@ test('day 1 follows the click cost lessons', () => {
   assert.equal(p.off.length, 4);
 });
 
-test('day 1 gives no rank to an ad with under 1 USD spent', () => {
-  const lucky = ad(0.3, 2, 2), solid = ad(2, 8, 5), weak = ad(2, 5, 2);
-  const p = run(1, [lucky, solid, weak]);
+test('day 1 ranks an ad from its first cent', () => {
+  const nothing = ad(0, 0, 0), first = ad(0.01, 1, 1), weak = ad(2, 5, 2);
+  const p = run(1, [nothing, first, weak]);
   const row = (x) => p.stay.concat(p.off).find((y) => y.adset_id === x.adset_id);
-  assert.deepEqual([row(lucky), row(solid), row(weak)].map((x) => x.rank), [null, 1, 2]);
+  assert.deepEqual([row(nothing), row(first), row(weak)].map((x) => x.rank), [null, 1, 2]);
   assert.ok(html(p, { editing: true, picked: new Set(), showStay: false, busy: false, message: '' }).includes('agp-rank">—<'));
 });
 

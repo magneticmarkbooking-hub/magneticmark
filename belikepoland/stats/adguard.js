@@ -184,8 +184,8 @@
       .map((x) => x.row);
   }
 
-  // Kolumna Rank (Marek 2026-12-29): ranking z wybranego okresu, wsrod reklam widocznych w tabeli, ktore wydaly wtedy
-  // co najmniej RULES.rankMin (2026-12-30: zaraz po polnocy 1 klik za 0,03 USD dawal numer 1).
+  // Kolumna Rank (Marek 2026-12-29): ranking z wybranego okresu, wsrod reklam widocznych w tabeli, ktore wtedy wydaly
+  // cokolwiek (RULES.rankMin).
   // Rubryka z propozycjami ma wlasny ranking (do dnia 3 od startu, od dnia 4 z ostatnich 3 pelnych dni), wiec
   // ogladanie starych dni nie zmienia propozycji, a numer w tabeli moze byc inny niz w rubryce.
   function periodRanks() {
@@ -194,15 +194,15 @@
     return Object.fromEntries(window.MM_PROPOSALS.withRanking(ads).map((ad) => [ad.adset_id, ad.rank]));
   }
 
-  // Zdanie nad tabela, gdy wlaczone reklamy maja w tym okresie za malo wydane na ranking albo na pewny ranking.
+  // Zdanie nad tabela, gdy wlaczone reklamy nie maja w tym okresie wydatku albo jest go za malo na pewny ranking.
   function rankNote() {
     if (!window.MM_PROPOSALS || !window.MM_SESSIONS || spendUnknown()) return '';
     const { rankMin, rankSteady } = window.MM_PROPOSALS.RULES;
     const running = visibleRows().filter(adOn).map((r) => Number(periodSpend(r) || 0));
     const without = running.filter((spend) => spend < rankMin).length;
     const early = running.some((spend) => spend >= rankMin && spend < rankSteady);
-    const text = (without ? `Too little data to rank ${without} of ${running.length} ads that are on: a rank needs ${usd(rankMin)} spent per ad in the chosen period. ` : '')
-      + (early ? `The rank is still early: under ${usd(rankSteady)} per ad it can change a lot.` : '');
+    const text = (without ? `No rank yet for ${without} of ${running.length} ads that are on: Meta shows no spend for them in the chosen period. ` : '')
+      + (early ? `The rank is still early: under ${usd(rankSteady)} spent per ad it can change a lot.` : '');
     return text ? `<p class="agp-note">${text}</p>` : '';
   }
 
@@ -276,7 +276,7 @@
       <span class="ag-chip">Cost per listen <b>${listens && spend ? usd(spend / listens) : '—'}</b></span>
       <span class="ag-chip">From Europe <b>${percent(state.europe())}</b></span>
     </div>
-    <p class="panel-foot">${day1} All numbers follow the chosen period (Today, Since start or dates from the calendar); a visit counts on the day of its click. Meta spend lags 5 to 15 minutes. Rank compares the ads shown in the table in that period, from $1.00 spent per ad. Europe is the share of people from Europe among those who clicked the button. Click a header to sort, a budget to change it, an ad to see its trend.</p>`;
+    <p class="panel-foot">${day1} All numbers follow the chosen period (Today, Since start or dates from the calendar); a visit counts on the day of its click. Meta spend lags 5 to 15 minutes. Rank compares the ads shown in the table that spent anything in that period. Europe is the share of people from Europe among those who clicked the button. Click a header to sort, a budget to change it, an ad to see its trend.</p>`;
   }
 
   // Pasek nad tabela: chowanie wylaczonych i sortowanie po kilku kolumnach.
@@ -598,7 +598,7 @@
       <td><label class="ag-switch" title="${on ? 'Pause' : 'Turn on'} this ad">
         <input type="checkbox" data-adset="${esc(r.adset_id)}" ${on ? 'checked' : ''} ${busy ? 'disabled' : ''}><span></span></label>
         ${busy ? '<br><small>saving…</small>' : ''}</td>
-      <td class="ag-rank" title="Ranking of the ads in this table for the chosen period: the most listens at the lowest cost, #1 is the best. Shown from $1.00 spent per ad.">${m.rank ? '#' + m.rank : '—'}</td>
+      <td class="ag-rank" title="Ranking of the ads in this table for the chosen period: the most listens at the lowest cost, #1 is the best.">${m.rank ? '#' + m.rank : '—'}</td>
       <td>${thumb}</td>
       <td class="ag-left"><button type="button" class="ag-name" aria-haspopup="dialog">${esc(shortName(r.name))}</button><br><small>${esc(r.ad_effective_status || r.effective_status || '')}</small></td>
       <td><button class="ag-budget" data-budget="${esc(r.adset_id)}" title="Change daily budget" ${busy ? 'disabled' : ''}>${m.budget == null ? '—' : usd(m.budget)}</button></td>
