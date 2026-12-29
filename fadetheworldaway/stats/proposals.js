@@ -15,11 +15,13 @@
    - po 28 dniach albo 1000 USD zostaja tylko reklamy z klikiem do 0,15 USD z ostatnich 3 dni.
    Ranking (Marek 2026-12-29): "zalezy nam na maksymalizacji odsluchow przy najnizszym koszcie". Kazda reklama
    dostaje w czterech liczbach procent najlepszej (koszt 0,40 przy najlepszym 0,20 to 50%), razy waga z WEIGHTS.
-   Procent zamiast samych miejsc, bo miejsca gubia to, czy roznica jest mala, czy duza. */
+   Procent zamiast samych miejsc, bo miejsca gubia to, czy roznica jest mala, czy duza.
+   Numer dopiero od rankMin wydanych na reklame w tym okresie (Marek 2026-12-30: po polnocy ranking "zle dzialal"):
+   ponizej 1 USD to 1 lub 2 klikniecia, a do okolo 5 USD kolejnosc jeszcze mocno sie zmienia (rankSteady). */
 (function (root) {
   const RULES = {
     day1Click: 0.5, day1Max: 1, clickLimit: 0.3, clickSuper: 0.15, badDays: 3,
-    recentFromDay: 4, warnTimes: 1.5, clickNormal: 0.2, dailyMax: 40, dailyMin: 20, days: 28, totalBudget: 1000, lowEurope: 0.5,
+    recentFromDay: 4, rankMin: 1, rankSteady: 5, warnTimes: 1.5, clickNormal: 0.2, dailyMax: 40, dailyMin: 20, days: 28, totalBudget: 1000, lowEurope: 0.5,
   };
   const EUROPE = new Set('AD AL AT BA BE BG BY CH CY CZ DE DK EE ES FI FO FR GB GG GI GR HR HU IE IM IS IT JE LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS SE SI SK SM UA VA XK'.split(' '));
 
@@ -147,7 +149,11 @@
     const isNew = (ad) => byRank && !ad.days.slice(-RULES.badDays).every((d) => d.spend > 0);
     // od dnia 4 ranking i liczby na liscie z ostatnich 3 pelnych dni, start = liczby od startu
     const period = (ad) => (recent ? Object.assign({}, ad, total(ad.days.slice(-RULES.badDays)), { start: { spend: ad.spend, clicks: ad.clicks, listens: ad.listens } }) : ad);
-    const ads = withRanking(liveAds.filter((ad) => !isNew(ad)).map(period));
+    // dzien 1 ocenia koszt, nie ranking, wiec reklama z mala kwota jest oceniana, ale bez numeru
+    const tooLittle = (ad) => day <= 1 && ad.spend < RULES.rankMin;
+    const judgedAds = liveAds.filter((ad) => !isNew(ad));
+    const ads = withRanking(judgedAds.filter((ad) => !tooLittle(ad)).map(period))
+      .concat(judgedAds.filter(tooLittle).map((ad) => Object.assign({}, ad, { score: 0, rank: null, places: null })));
     const fresh = liveAds.filter(isNew).map((ad) => Object.assign(period(ad), { score: 0, rank: null, places: null, off: false, code: 'new', reason: 'Too new to judge', warning: '' }));
     const limit = day === 2 ? Math.max(RULES.dailyMin, Math.min(RULES.dailyMax, day1Spend / 2)) : RULES.dailyMax;
     let judge, why = '';
@@ -184,7 +190,7 @@
     const box = ui.editing ? `<input type="checkbox" data-propose="${esc(ad.adset_id)}" ${ui.picked.has(ad.adset_id) ? 'checked' : ''} aria-label="Turn off ${esc(ad.label)}">` : '';
     const thumb = ad.nn ? `<img src="thumbs/${esc(ad.nn)}.jpg" alt="" loading="lazy">` : '';
     const tag = ui.editing ? 'label' : 'div';
-    return `<li class="agp-item"><${tag}>${box}${thumb}<strong class="agp-rank">${ad.rank ? '#' + ad.rank : 'New'}</strong><span><b>${esc(ad.label)}</b> <em>${esc(ad.reason)}</em><small>${ad.start ? `Last ${RULES.badDays} days: ` : ''}${numbers(ad)}</small>${ad.places ? `<small>${placesText(ad.places)}</small>` : ''}</span></${tag}></li>`;
+    return `<li class="agp-item"><${tag}>${box}${thumb}<strong class="agp-rank">${ad.rank ? '#' + ad.rank : ad.code === 'new' ? 'New' : '—'}</strong><span><b>${esc(ad.label)}</b> <em>${esc(ad.reason)}</em><small>${ad.start ? `Last ${RULES.badDays} days: ` : ''}${numbers(ad)}</small>${ad.places ? `<small>${placesText(ad.places)}</small>` : ''}</span></${tag}></li>`;
   }
 
   const ads = (k) => `${k} ad${k === 1 ? '' : 's'}`;
