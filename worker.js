@@ -61,6 +61,8 @@ const PROXY_RULES = {
   ad_spend_daily: ["GET"],
   // propozycje wylaczenia reklam (2026-12-29): zapis decyzji Marka i odczyt, co dzis zostawil
   ad_proposals: ["GET", "POST"],
+  // plan budzetu kampanii: kwota i liczba dni (2026-12-29), nic nie zmienia w Mecie
+  ad_budget_plan: ["GET", "POST"],
   // dziennik przebiegow meta-spend-sync (2026-12-10): kiedy Meta byla ostatnio sprawdzona
   meta_sync_log: ["GET"],
   yt_channel_daily: ["GET"],

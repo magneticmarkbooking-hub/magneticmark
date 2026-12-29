@@ -125,9 +125,9 @@
   /* ads: wlaczone reklamy {adset_id, name, budget, spend, clicks, listens, europe, today, days}, liczby od startu,
      days = ostatnie pelne dni od najstarszego {spend, clicks, listens}, today = dzis do tej pory.
      kept: {adset_id: kod}, reklamy zostawione dzis przez Marka, z tego samego powodu nie wracaja na liste. */
-  function plan({ day, ads: liveAds, day1Spend, totalSpend, kept }) {
+  function plan({ day, ads: liveAds, day1Spend, totalSpend, kept, planDays = RULES.days, planTotal = RULES.totalBudget }) {
     const ads = withRanking(liveAds);
-    const ended = day > RULES.days || totalSpend >= RULES.totalBudget;
+    const ended = day > planDays || totalSpend >= planTotal;
     const limit = day === 2 ? Math.max(RULES.dailyMin, Math.min(RULES.dailyMax, day1Spend / 2)) : RULES.dailyMax;
     let judge;
     if (ended) judge = judgeAfterEnd;

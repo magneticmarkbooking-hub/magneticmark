@@ -35,8 +35,8 @@
     budget: ['Budget changed', 'czeka'],
   };
   // Kolumny do sortowania po kilku naraz i kierunek na start (1: od najmniejszych, -1: od najwiekszych)
-  const DEFAULT_DIR = { rank: 1, budget: -1, spend: -1, clicks: -1, cpr: 1, listens: -1, cpl: 1, rate: -1, views: -1 };
-  const COLUMN_LABEL = { rank: 'Rank', budget: 'Budget/day', spend: 'Spend', clicks: 'Button clicks', cpr: 'Cost per click', listens: 'Listens 30 s+', cpl: 'Cost per listen', rate: 'Listen rate', views: 'Views' };
+  const DEFAULT_DIR = { rank: 1, europe: -1, budget: -1, spend: -1, clicks: -1, cpr: 1, listens: -1, cpl: 1, rate: -1, views: -1 };
+  const COLUMN_LABEL = { rank: 'Rank', europe: 'Europe', budget: 'Budget/day', spend: 'Spend', clicks: 'Button clicks', cpr: 'Cost per click', listens: 'Listens 30 s+', cpl: 'Cost per listen', rate: 'Listen rate', views: 'Views' };
   const TZ = 'Europe/Warsaw';
   const DAY_MS = 24 * 3600 * 1000;
   const PAGE_ROWS = 1000;                    // Supabase oddaje najwyzej tyle wierszy naraz
@@ -52,7 +52,7 @@
     multi: false, multiKeys: [], userSorted: false,
     hideOff: localStorage.getItem(HIDE_OFF_KEY) === '1',
     calOpen: false, calMonth: null, calDays: {}, dayData: {}, calRange: false, rangeStart: null,
-    recent: null, keptToday: {}, shownPlan: null, ranks: {},
+    recent: null, keptToday: {}, shownPlan: null, ranks: {}, europe: () => null, budgetPlan: null,
     prop: { editing: false, picked: new Set(), showStay: false, busy: false, message: '' },
     collapsed: localStorage.getItem(COLLAPSE_KEY) === '1',
   };
@@ -60,6 +60,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const usd = (n) => '$' + Number(n || 0).toFixed(2);
   const pctTxt = (a, b) => (b ? Math.round((a / b) * 100) + '%' : '—');
+  const percent = (share) => (share == null ? '—' : Math.round(share * 100) + '%');
   const hhmm = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '');
   const shortName = (name) => String(name || '').replace(/^.*? - (Standard|Broad) - /, '$1 ');
   const numberOf = (name) => (String(name || '').match(/ - (\d{2}) /) || [])[1] || '';
@@ -98,9 +99,8 @@
 
   // Sesje podzielone na dni (czas polski), grupy per ad set liczone raz na okres (groupAdsets ze stats.js).
   let dayCache = { source: null, sessions: {}, groups: {} };
-  function groupsBetween(from, to) {
-    const source = window.MM_SESSIONS;
-    if (!source || typeof groupAdsets !== 'function') return {};
+  function readSessions() {
+    const source = window.MM_SESSIONS || [];
     if (dayCache.source !== source) {
       const sessions = {};
       source.forEach((s) => {
@@ -111,11 +111,16 @@
       });
       dayCache = { source, sessions, groups: {} };
     }
+  }
+  function sessionsBetween(from, to) {
+    readSessions();
+    return Object.keys(dayCache.sessions).filter((d) => d >= from && d <= to).flatMap((d) => dayCache.sessions[d]);
+  }
+  function groupsBetween(from, to) {
+    if (!window.MM_SESSIONS || typeof groupAdsets !== 'function') return {};
+    readSessions();
     const key = `${from}..${to}`;
-    if (!dayCache.groups[key]) {
-      const sessions = Object.keys(dayCache.sessions).filter((d) => d >= from && d <= to).flatMap((d) => dayCache.sessions[d]);
-      dayCache.groups[key] = Object.fromEntries(groupAdsets(sessions).map((g) => [g.name, g]));
-    }
+    if (!dayCache.groups[key]) dayCache.groups[key] = Object.fromEntries(groupAdsets(sessionsBetween(from, to)).map((g) => [g.name, g]));
     return dayCache.groups[key];
   }
 
@@ -153,7 +158,7 @@
       spend, clicks, cpr: clicks > 0 && spend > 0 ? spend / clicks : null,
       listens: s.listens, cpl: s.listens > 0 && spend > 0 ? spend / s.listens : null,
       views: s.views, budget: r.daily_budget == null ? null : Number(r.daily_budget),
-      rank: state.ranks[r.adset_id] || null,
+      rank: state.ranks[r.adset_id] || null, europe: state.europe(r.adset_id),
       rate: s.clicks ? s.listens / s.clicks : null, ctr: pctTxt(s.clicks, s.views),
     };
   }
@@ -255,8 +260,9 @@
       <span class="ag-chip">Cost per click <b>${clicks && spend ? usd(spend / clicks) : '—'}</b></span>
       <span class="ag-chip">Listens 30 s+ <b>${listens}</b></span>
       <span class="ag-chip">Cost per listen <b>${listens && spend ? usd(spend / listens) : '—'}</b></span>
+      <span class="ag-chip">From Europe <b>${percent(state.europe())}</b></span>
     </div>
-    <p class="panel-foot">${day1} All numbers follow the chosen period (Today, Since start or dates from the calendar); a visit counts on the day of its click. Meta spend lags 5 to 15 minutes. Rank compares the ads shown in the table in that period. Click a header to sort, a budget to change it, an ad to see its trend.</p>`;
+    <p class="panel-foot">${day1} All numbers follow the chosen period (Today, Since start or dates from the calendar); a visit counts on the day of its click. Meta spend lags 5 to 15 minutes. Rank compares the ads shown in the table in that period. Europe is the share of people from Europe among those who clicked the button. Click a header to sort, a budget to change it, an ad to see its trend.</p>`;
   }
 
   // Pasek nad tabela: chowanie wylaczonych i sortowanie po kilku kolumnach.
@@ -299,12 +305,6 @@
 
   // ---------- kalendarz ----------
 
-  const monthOf = (day) => day.slice(0, 7);
-  function shiftMonth(month, n) {
-    const [y, m] = month.split('-').map(Number);
-    return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
-  }
-
   // Dni do wyboru: z wydatkiem w Mecie i dzisiaj. Klikniecia tylko z reklam tej tabeli.
   function calendarDays() {
     const ids = new Set(state.rows.map((r) => r.adset_id));
@@ -323,35 +323,8 @@
   }
 
   function calendarHtml() {
-    const days = calendarDays();
-    const known = Object.keys(days).sort();
-    if (!known.length) return '<p class="empty-state">No days yet</p>';
-    const month = state.calMonth || monthOf(isDates(state.period) ? bounds(state.period).to : known[known.length - 1]);
-    const [y, m] = month.split('-').map(Number);
-    const blanks = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;   // tydzien od poniedzialku
-    const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    const { from, to } = bounds(state.period === 'today' ? todayKey() : state.period);
-    const mark = (day) => (day === from || day === to ? ' active' : day > from && day < to ? ' ag-in' : '');
-    let cells = '<span></span>'.repeat(blanks);
-    for (let d = 1; d <= count; d++) {
-      const day = `${month}-${String(d).padStart(2, '0')}`;
-      const info = days[day];
-      cells += info
-        ? `<button type="button" class="ag-day${mark(day)}" data-day="${day}" aria-label="${esc(dayLabel(day))}, spend ${usd(info.spend)}"><b>${d}</b><span>${usd(info.spend)}</span><small>${info.clicks ? usd(info.spend / info.clicks) + '<em>/click</em>' : 'no clicks'}</small></button>`
-        : `<span class="ag-day ag-day-empty"><b>${d}</b></span>`;
-    }
-    const title = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-    const step = !state.calRange ? '' : state.rangeStart ? `From ${dayLabel(state.rangeStart)}. Now click the last day.` : 'Click the first day.';
-    return `<div class="ag-cal-mode">
-        <button type="button" class="ag-tab${state.calRange ? '' : ' active'}" data-calmode="day">One day</button>
-        <button type="button" class="ag-tab${state.calRange ? ' active' : ''}" data-calmode="range">Date range</button>
-        ${step ? `<span class="ag-hint">${esc(step)}</span>` : ''}</div>
-      <div class="ag-cal-head">
-        <button type="button" class="ag-tab" data-month="${shiftMonth(month, -1)}" aria-label="Previous month" ${month <= monthOf(known[0]) ? 'disabled' : ''}>‹</button>
-        <b>${esc(title)}</b>
-        <button type="button" class="ag-tab" data-month="${shiftMonth(month, 1)}" aria-label="Next month" ${month >= monthOf(known[known.length - 1]) ? 'disabled' : ''}>›</button>
-      </div>
-      <div class="ag-cal-grid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((n) => `<i>${n}</i>`).join('')}${cells}</div>`;
+    const chosen = state.period === 'total' ? {} : bounds(state.period === 'today' ? todayKey() : state.period);
+    return window.MM_CALENDAR.html({ days: calendarDays(), from: chosen.from, to: chosen.to, month: state.calMonth, range: state.calRange, rangeStart: state.rangeStart });
   }
 
   function renderPeriod() {
@@ -456,16 +429,48 @@
 
   // ---------- propozycje wylaczenia (proposals.js) ----------
 
-  // Udzial Europy w kliknieciach reklamy o znanym kraju.
-  function europeShare() {
-    const seen = {};
-    window.MM_SESSIONS.forEach((s) => {
-      if (!s.click || !s.country || !s.adset) return;
-      const x = seen[s.adset] = seen[s.adset] || { all: 0, europe: 0 };
-      x.all++;
-      if (window.MM_PROPOSALS.EUROPE.has(s.country)) x.europe++;
+  // Udzial Europy wsrod osob, ktore kliknely przycisk i maja znany kraj; bez ID: wszystkie reklamy razem.
+  function europeShare(sessions) {
+    const seen = {}, all = { all: 0, europe: 0 };
+    const ids = new Set(state.rows.map((r) => r.adset_id));
+    sessions.forEach((s) => {
+      if (!s.click || !s.country || !ids.has(s.adset)) return;
+      const europe = window.MM_PROPOSALS.EUROPE.has(s.country) ? 1 : 0;
+      [seen[s.adset] = seen[s.adset] || { all: 0, europe: 0 }, all].forEach((x) => { x.all++; x.europe += europe; });
     });
-    return (id) => (seen[id] ? seen[id].europe / seen[id].all : null);
+    const share = (x) => (x && x.all ? x.europe / x.all : null);
+    return (id) => share(id ? seen[id] : all);
+  }
+  function periodEurope() {
+    if (!window.MM_SESSIONS || !window.MM_PROPOSALS) return () => null;
+    if (state.period === 'total') return europeShare(window.MM_SESSIONS);
+    const { from, to } = bounds(state.period === 'today' ? todayKey() : state.period);
+    return europeShare(sessionsBetween(from, to));
+  }
+
+  // ---------- plan budzetu (budget.js) ----------
+
+  function budgetPlan() {
+    const saved = state.budgetPlan || {}, base = window.MM_BUDGET.DEFAULTS;
+    return { total: Number(saved.total_usd || base.total), days: Number(saved.days || base.days) };
+  }
+  function budgetHtml() {
+    if (!window.MM_BUDGET || !state.campaign) return '';
+    const running = state.campaign.meta_status === 'ACTIVE' ? state.rows.filter((r) => adOn(r) && r.status === 'ACTIVE') : [];
+    return window.MM_BUDGET.html(window.MM_BUDGET.plan(Object.assign(budgetPlan(), {
+      day1: String(state.campaign.day1).slice(0, 10), today: todayKey(), spent: state.rows.reduce((s, r) => s + Number(r.spend_total), 0),
+      ads: running.map((r) => ({ budget: Number(r.daily_budget || 0), spentToday: Number(r.spend_today) })),
+    })));
+  }
+  async function changePlan(field) {
+    const now = budgetPlan(), isDays = field === 'days';
+    const typed = window.prompt(isDays ? 'How many days should the budget last (1 to 120)?' : 'Planned amount for the whole campaign in USD:', isDays ? now.days : now.total);
+    if (typed == null) return;
+    const value = Number(String(typed).replace(',', '.'));
+    if (!(value >= 1 && value <= (isDays ? 120 : 100000)) || (isDays && !Number.isInteger(value))) { window.alert(isDays ? 'Type a whole number from 1 to 120.' : 'Type an amount from 1 to 100000.'); return; }
+    const row = { campaign_id: state.campaign.campaign_id, total_usd: isDays ? now.total : value, days: isDays ? value : now.days, updated_at: new Date().toISOString() };
+    try { await api('ad_budget_plan', { method: 'POST', body: JSON.stringify(row) }); } catch (err) { window.alert('Could not save the plan. Try again.'); }
+    await load();
   }
 
   // Plan na teraz albo null, gdy kampania stoi, dane sa stare albo jeszcze nie wczytane.
@@ -480,7 +485,7 @@
     if (day < 1) return null;
     const dates = [];
     for (let n = RECENT_DAYS; n >= 1; n--) dates.push(isoDay(Date.parse(today) - n * DAY_MS));
-    const share = europeShare(), totals = window.MM_ADSET_GROUPS || {};
+    const share = europeShare(window.MM_SESSIONS), totals = window.MM_ADSET_GROUPS || {};
     const measured = (group) => ({ clicks: group ? group.clicks : 0, listens: group ? group.listens : 0 });
     const ads = live.map((r) => {
       const id = r.adset_id;
@@ -494,7 +499,8 @@
     const totalSpend = state.rows.reduce((s, r) => s + Number(r.spend_total), 0);
     // potrzebny tylko w dniu 2: wszystko, co kampania wydala przed dzisiaj
     const day1Spend = totalSpend - state.rows.reduce((s, r) => s + Number(r.spend_today), 0);
-    return window.MM_PROPOSALS.plan({ day, ads, totalSpend, day1Spend, kept: state.keptToday });
+    const budget = budgetPlan();
+    return window.MM_PROPOSALS.plan({ day, ads, totalSpend, day1Spend, kept: state.keptToday, planDays: budget.days, planTotal: budget.total });
   }
 
   // Marek zatwierdza dokladnie to, co widzi: w trakcie edycji i zapisu plan sie nie zmienia.
@@ -583,7 +589,7 @@
       <td><button class="ag-budget" data-budget="${esc(r.adset_id)}" title="Change daily budget" ${busy ? 'disabled' : ''}>${m.budget == null ? '—' : usd(m.budget)}</button></td>
       <td>${m.spend == null ? '—' : usd(m.spend)}</td><td>${m.clicks}</td><td>${m.cpr == null ? '—' : usd(m.cpr)}</td>
       <td class="col-key">${m.listens}</td><td>${m.cpl == null ? '—' : usd(m.cpl)}</td>
-      <td>${m.rate == null ? '—' : Math.round(m.rate * 100) + '%'}</td>
+      <td>${percent(m.rate)}</td><td>${percent(m.europe)}</td>
       <td>${m.views}</td><td>${m.ctr}</td>
       <td class="ag-left"${g.title ? ` title="${esc(g.title)}"` : ''}><span class="ag-pill">${esc(g.label)}</span>${when}</td></tr>`;
   }
@@ -595,7 +601,8 @@
     if (toggle) toggle.textContent = state.collapsed ? 'Show ads ▾' : 'Hide ads ▴';
     renderPeriod();
     if (!state.rows.length) { el.innerHTML = campaignBarHtml() + guardBarHtml() + '<p class="empty-state">No Meta data yet. The guard fills this table every 5 minutes.</p>'; return; }
-    const top = campaignBarHtml() + guardBarHtml() + proposalHtml();
+    state.europe = periodEurope();
+    const top = campaignBarHtml() + budgetHtml() + guardBarHtml() + proposalHtml();
     const dates = isDates(state.period);
     if (dates && !state.dayData[state.period]) { el.innerHTML = top + `<p class="empty-state">Loading ${esc(periodLabel(state.period))}…</p>`; return; }
     const unsaved = missingDays();
@@ -603,10 +610,10 @@
     const changes = !dates ? 'Guard' : state.period.includes('..') ? 'Changes in these days' : 'Changes that day';
     state.ranks = periodRanks();
     const rows = sortedRows();
-    const body = rows.length ? rows.map(rowHtml).join('') : '<tr><td colspan="14" class="empty-state">All ads are turned off. Click "Show turned off ads" to see them.</td></tr>';
+    const body = rows.length ? rows.map(rowHtml).join('') : '<tr><td colspan="15" class="empty-state">All ads are turned off. Click "Show turned off ads" to see them.</td></tr>';
     const table = state.collapsed ? '' : `${toolsHtml()}<table class="adset-table ag-table"><thead><tr>
       ${th('on', dates ? 'Ad on now' : 'Ad on')}${th('rank', 'Rank')}<th></th>${th('name', 'Ad set', 'ag-left')}${th('budget', 'Budget/day')}${th('spend', 'Spend')}${th('clicks', 'Button clicks')}${th('cpr', 'Cost per click')}
-      ${th('listens', 'Listens 30 s+', 'col-key')}${th('cpl', 'Cost per listen')}${th('rate', 'Listen rate')}${th('views', 'Views')}<th>CTR</th><th class="ag-left">${changes}</th>
+      ${th('listens', 'Listens 30 s+', 'col-key')}${th('cpl', 'Cost per listen')}${th('rate', 'Listen rate')}${th('europe', 'Europe')}${th('views', 'Views')}<th>CTR</th><th class="ag-left">${changes}</th>
       </tr></thead><tbody>${body}</tbody></table>`;
     el.innerHTML = top + summaryHtml() + missing + table;
     document.dispatchEvent(new Event('mm-ag-render'));
@@ -631,14 +638,16 @@
         const id = encodeURIComponent(state.campaign.campaign_id);
         const recentFrom = isoDay(Date.parse(todayKey()) - RECENT_DAYS * DAY_MS);
         const decidedFrom = new Date(Date.now() - 2 * DAY_MS).toISOString();
-        const [sw, errs, cmds, spendDays, recent, decisions] = await Promise.all([
+        const [sw, errs, cmds, spendDays, recent, decisions, plans] = await Promise.all([
           api(`ad_guard_switch?campaign_id=eq.${id}&select=rule_enabled`),
           api('ad_guard_log?action=eq.error&select=reason,created_at&order=id.desc&limit=1'),
           api(`ad_guard_campaign_commands?campaign_id=eq.${id}&select=want_status,created_at,done_at,result&order=id.desc&limit=1`).catch(() => []),
           api(`meta_spend_daily?campaign_id=eq.${id}&select=day,spend_usd&order=day.asc`).catch(() => null),
           apiPages(`ad_spend_daily?campaign_id=eq.${id}&day=gte.${recentFrom}&select=adset_id,day,spend&order=day.asc,adset_id.asc`).catch(() => null),
           api(`ad_proposals?campaign_id=eq.${id}&created_at=gte.${decidedFrom}&select=kept,created_at&order=id.asc`).catch(() => null),
+          api(`ad_budget_plan?campaign_id=eq.${id}&select=total_usd,days`).catch(() => null),
         ]);
+        if (plans) state.budgetPlan = plans[0] || null;
         if (recent) {
           state.recent = {};
           recent.forEach((x) => { (state.recent[x.day] = state.recent[x.day] || {})[x.adset_id] = Number(x.spend); });
@@ -788,6 +797,8 @@
         localStorage.setItem(COLLAPSE_KEY, state.collapsed ? '1' : '0');
         render(); return;
       }
+      const planned = e.target.closest('button[data-plan]');
+      if (planned) { changePlan(planned.dataset.plan); return; }
       const budget = e.target.closest('button[data-budget]');
       if (budget) changeBudget(budget);
     });

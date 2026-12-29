@@ -626,3 +626,12 @@ button.ag-day:hover { border-color: var(--accent); }
 .tr-table th, .tr-table td { padding: 5px 4px; text-align: right; border-bottom: 1px solid rgba(255,255,255,0.08); }
 .tr-table th:first-child, .tr-table td:first-child { text-align: left; }
 @media (max-width: 720px) { .tr-box { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: auto; max-width: none; max-height: 85vh; border-radius: 14px 14px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); } }
+
+/* plan budzetu kampanii (budget.js, 2026-12-29) */
+.ag-budgetplan { padding: 12px 14px; margin-bottom: 8px; border: 1px solid var(--card-border); border-radius: 8px; background: var(--card-bg); font-size: 13px; color: var(--text); }
+.ag-budgetplan-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.ag-budgetplan-row > b { color: var(--white); font-size: 14px; }
+.ag-budgetplan b { color: var(--white); }
+.ag-budgetplan p { margin: 0; color: var(--gray); }
+.ag-meter { height: 8px; margin: 10px 0; border-radius: 4px; background: rgba(123,47,255,0.22); overflow: hidden; }
+.ag-meter i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
