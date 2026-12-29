@@ -8,13 +8,14 @@
    - dzien 3: jak dzien 2 i odpada klik powyzej 0,30 USD z ostatnich 2 dni,
    - od dnia 4: odpada dopiero po 3 dniach z rzedu powyzej 0,30 USD za klik,
    - klik do 0,15 USD od startu zawsze zostaje; budzet nie schodzi ponizej 20 USD dziennie,
+   - klik podrozal: tylko ostrzezenie, o ile razy, bo koszt moze znowu spasc (Marek 2026-12-29),
    - po 28 dniach albo 1000 USD zostaja tylko reklamy z klikiem do 0,15 USD z ostatnich 3 dni.
    Ranking (Marek 2026-12-29): najtanszy klik i odsluch oraz najwiecej klikniec i odsluchow. Kazda reklama
    dostaje miejsce w kazdej z tych czterech liczb, najmniejsza suma miejsc to numer 1. */
 (function (root) {
   const RULES = {
     day1Click: 0.5, day1Max: 1, clickLimit: 0.3, clickSuper: 0.15, badDays: 3,
-    dailyMax: 40, dailyMin: 20, days: 28, totalBudget: 1000, lowEurope: 0.5,
+    warnTimes: 1.5, clickNormal: 0.2, dailyMax: 40, dailyMin: 20, days: 28, totalBudget: 1000, lowEurope: 0.5,
   };
   const EUROPE = new Set('AD AL AT BA BE BG BY CH CY CZ DE DK EE ES FI FO FR GB GG GI GR HR HU IE IM IS IT JE LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS SE SI SK SM UA VA XK'.split(' '));
 
@@ -77,6 +78,19 @@
     return { off: false, code: 'good', reason: 'No long bad streak' };
   }
 
+  // Ostatnie 3 pelne dni wobec wszystkiego przed nimi. Klik do 0,20 USD jest dalej w normie, wiec bez ostrzezenia.
+  function priceWarning(ad) {
+    const days = ad.days.slice(-RULES.badDays);
+    if (days.length < RULES.badDays) return '';
+    const last = total(days);
+    const before = { spend: ad.spend - last.spend - ad.today.spend, clicks: ad.clicks - last.clicks - ad.today.clicks };
+    if (before.clicks <= 0 || before.spend <= 0 || last.spend < RULES.day1Click) return '';
+    if (!last.clicks) return `no click in the last ${RULES.badDays} days, ${usd(last.spend)} spent`;
+    const now = last.spend / last.clicks, then = before.spend / before.clicks;
+    if (now <= RULES.clickNormal || now < then * RULES.warnTimes) return '';
+    return `click is ${(now / then).toFixed(1)}x more expensive, ${usd(now)} in the last ${RULES.badDays} days, ${usd(then)} before`;
+  }
+
   function judgeAfterEnd(ad) {
     const cost = ad.days.length ? clickCost(total(ad.days.slice(-3))) : null;
     if (cost != null && cost > RULES.clickSuper) return { off: true, code: 'campaign_end', reason: `Campaign plan is done and the click costs over ${usd(RULES.clickSuper)}` };
@@ -109,7 +123,7 @@
       const byBudget = judgeByBudget(ads, limit);
       judge = (ad) => judgeRecent(ad, ad.days.slice(-1).concat(ad.today || []), 'over_limit', 'Last 2 days') || byBudget(ad);
     } else judge = judgeLater;
-    let judged = ads.map((ad) => Object.assign({}, ad, judge(ad)));
+    let judged = ads.map((ad) => Object.assign({}, ad, judge(ad), { warning: priceWarning(ad) }));
     if (!ended && day >= 2) judged = keepMinimum(judged);
     judged.forEach((x) => {
       if (x.off && kept && kept[x.adset_id] === x.code) Object.assign(x, { off: false, code: 'kept', reason: `You kept it today (${x.reason})` });
@@ -143,9 +157,11 @@
     const head = n ? `Turn off ${n} of ${ads(count)}, daily budget ${usd(p.budgetBefore)} to ${usd(p.budgetAfter)}`
       : `Nothing to turn off: ${ads(count)} on, ${usd(p.budgetBefore)} a day`;
     const title = `<div class="agp-head"><b>Proposal, day ${p.day}</b><span>${head}</span></div>`;
-    const note = ui.message ? `<p class="agp-note">${esc(ui.message)}</p>` : '';
+    const warnings = p.stay.concat(p.off).filter((ad) => ad.warning)
+      .map((ad) => `<p class="agp-alert">⚠ <b>${esc(ad.label)}</b>: ${esc(ad.warning)}</p>`).join('');
+    const note = warnings + (ui.message ? `<p class="agp-note">${esc(ui.message)}</p>` : '');
     if (ui.editing) {
-      return `<section class="agp">${title}<p class="agp-note">Tick the ads to turn off. The rest stay on.</p>${LEGEND}
+      return `<section class="agp">${title}${warnings}<p class="agp-note">Tick the ads to turn off. The rest stay on.</p>${LEGEND}
         <ul>${p.off.concat(p.stay).map((ad) => itemHtml(ad, ui)).join('')}</ul>
         <div class="agp-actions"><button type="button" class="agp-main" id="agpSave">${saveLabel(ui.picked.size)}</button>
         <button type="button" class="ag-tab" id="agpCancel">Cancel</button></div></section>`;

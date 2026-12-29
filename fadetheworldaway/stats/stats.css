@@ -581,6 +581,8 @@ button.ag-day:hover { border-color: var(--accent); }
 .agp-item .agp-warn { color: var(--gold); }
 .agp-rank { flex: none; min-width: 34px; font-size: 18px; color: var(--gold); text-align: center; }
 .ag-table td.ag-rank { font-weight: 700; font-size: 0.95rem; color: var(--gold); text-align: center; }
+.agp-alert { margin: 8px 0 0; font-size: 13px; color: var(--gold); }
+.agp-alert b { color: var(--white); }
 .agp-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .agp-main { background: var(--accent); color: var(--white); border: 1px solid var(--accent); border-radius: 999px; padding: 7px 18px; font: 700 13px var(--font-body); cursor: pointer; }
 .agp-main:hover { filter: brightness(1.15); }

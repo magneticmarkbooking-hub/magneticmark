@@ -69,6 +69,27 @@ test('from day 4 one or two bad days are not enough', () => {
   assert.deepEqual(p.off.map((x) => x.adset_id), [threeBad.adset_id]);
 });
 
+test('a click that got more expensive is only a warning with the number of times', () => {
+  const was = { today: { spend: 0, clicks: 0, listens: 0 } };
+  const expensive = ad(115, 840, 400, { ...was, days: [day(5, 13), day(5, 14), day(5, 13)] });
+  const cheap = ad(115, 1000, 400, { ...was, days: [day(5, 30), day(5, 30), day(5, 30)] });
+  const silent = ad(115, 800, 400, { ...was, days: [day(5, 0), day(5, 0), day(5, 0)] });
+  const steady = ad(115, 400, 200, { ...was, days: [day(5, 17), day(5, 17), day(5, 17)] });
+  const p = run(23, [expensive, cheap, silent, steady]);
+  const warning = Object.fromEntries(p.stay.concat(p.off).map((x) => [x.adset_id, x.warning]));
+  assert.equal(p.off.length, 0);
+  assert.equal(warning[expensive.adset_id], 'click is 3.0x more expensive, $0.38 in the last 3 days, $0.13 before');
+  assert.equal(warning[cheap.adset_id], '');
+  assert.equal(warning[silent.adset_id], 'no click in the last 3 days, $15.00 spent');
+  assert.equal(warning[steady.adset_id], '');
+  const box = html(p, { editing: false, picked: new Set(), showStay: false, busy: false, message: '' });
+  assert.ok(box.includes('Nothing to turn off') && box.includes('3.0x more expensive'));
+});
+
+test('no price warning before there is something to compare', () => {
+  assert.equal(run(4, [ad(15, 40, 20, { days: [day(5, 20), day(5, 10), day(5, 10)] })]).stay[0].warning, '');
+});
+
 test('from day 4 a raised budget over 40 USD is not cut', () => {
   assert.equal(run(6, Array.from({ length: 12 }, () => ad(20, 100, 50, { days: [day(5, 25), day(5, 25), day(5, 25)] }))).off.length, 0);
 });
