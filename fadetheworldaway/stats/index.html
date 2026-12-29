@@ -27,7 +27,28 @@
     <p class="stats-sub">MagneticMark</p>
   </header>
 
+  <p class="stats-period">Since start</p>
   <section class="stats-grid" id="summaryGrid">
+    <div class="stat-card">
+      <span class="stat-label">Spend</span>
+      <span class="stat-value" id="spendValue">—</span>
+      <span class="stat-hint" id="spendValueHint"></span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Listens 30 s+</span>
+      <span class="stat-value" id="listenRate">—</span>
+      <span class="stat-hint" id="listenHint">of phone clicks</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Cost per listen</span>
+      <span class="stat-value" id="costValue">—</span>
+      <span class="stat-hint" id="costValueHint"></span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Spotify streams</span>
+      <span class="stat-value" id="streamsValue">—</span>
+      <span class="stat-hint" id="streamsValueHint"></span>
+    </div>
     <div class="stat-card">
       <span class="stat-label">Views</span>
       <span class="stat-value" id="totalViews">—</span>
@@ -41,23 +62,9 @@
       <span class="stat-value" id="ctrValue">—</span>
     </div>
     <div class="stat-card">
-      <span class="stat-label">Top country</span>
-      <span class="stat-value" id="topCountry">—</span>
-    </div>
-    <div class="stat-card">
       <span class="stat-label">Spotify app opened</span>
       <span class="stat-value" id="appOpenRate">—</span>
       <span class="stat-hint">of phone clicks</span>
-    </div>
-    <div class="stat-card">
-      <span class="stat-label">Listens 30 s+</span>
-      <span class="stat-value" id="listenRate">—</span>
-      <span class="stat-hint" id="listenHint">of phone clicks</span>
-    </div>
-    <div class="stat-card">
-      <span class="stat-label">Left without click</span>
-      <span class="stat-value" id="bounceRate">—</span>
-      <span class="stat-hint">of views</span>
     </div>
   </section>
 
@@ -92,8 +99,8 @@
     </div>
 
     <div class="panel">
-      <h2 class="panel-title">Countries</h2>
-      <div class="bar-list" id="countryList">
+      <h2 class="panel-title">Countries, since start</h2>
+      <div class="table-scroll" id="countryList">
         <p class="empty-state">No data yet</p>
       </div>
     </div>
@@ -179,12 +186,14 @@
 <script src="/stats-api.js"></script>
 <script>const RELEASE_SLUG = "fadetheworldaway";</script>
 <script src="adsets.js"></script>
+<script src="countries.js"></script>
 <script src="stats.js"></script>
 <script src="calendar.js"></script>
 <script src="budget.js"></script>
 <script src="proposals.js"></script>
 <script src="adguard.js"></script>
 <script src="trend.js"></script>
+<script src="cards.js"></script>
 <script src="s4a.js"></script>
 <script src="s4a-insights.js"></script>
 <script src="reset.js"></script>

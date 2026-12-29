@@ -753,6 +753,11 @@
     api, label: (r) => shortName(r.name), number: (r) => numberOf(r.name), today: todayKey,
     row: (id) => state.rows.find((r) => r.adset_id === id), groups: (day) => groupsBetween(day, day),
     firstDay: () => (state.campaign ? String(state.campaign.day1).slice(0, 10) : null),
+    totals: () => {   // od startu, tylko reklamy, te same liczby co "Since start"
+      if (!state.rows.length) return null;
+      const sum = (read) => state.rows.reduce((s, r) => s + Number(read(r) || 0), 0), groups = window.MM_ADSET_GROUPS || {};
+      return { spend: sum((r) => r.spend_total), today: sum((r) => r.spend_today), clicks: sum((r) => r.clicks_total), listens: sum((r) => (groups[r.adset_id] || {}).listens) };
+    },
   };
 
   document.addEventListener('DOMContentLoaded', () => {

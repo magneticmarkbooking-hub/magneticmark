@@ -635,3 +635,14 @@ button.ag-day:hover { border-color: var(--accent); }
 .ag-budgetplan p { margin: 0; color: var(--gray); }
 .ag-meter { height: 8px; margin: 10px 0; border-radius: 4px; background: rgba(123,47,255,0.22); overflow: hidden; }
 .ag-meter i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+
+/* karty od startu i kraje z odsluchami (cards.js, countries.js, 2026-12-29) */
+.stats-period { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--gray); }
+.co-table { margin-bottom: 12px; }
+.co-table th.col-key { font-size: 0.68rem; }
+.co-table th:first-child, .co-table td:first-child { white-space: normal; }
+.co-table th, .co-table td { padding-left: 4px; padding-right: 4px; }
+.co-table tfoot td { border-top: 1px solid rgba(255,255,255,0.2); color: var(--white); font-weight: 700; }
+.co-sort { background: none; border: 0; padding: 4px 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; white-space: normal; text-align: right; }
+.co-sort:hover { color: var(--white); }
+.co-sort:focus-visible { outline: 2px solid var(--white); outline-offset: 2px; }

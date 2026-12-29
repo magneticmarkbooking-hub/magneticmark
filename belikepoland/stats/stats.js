@@ -7,15 +7,6 @@
    (opis w ../tracking.js).
    =========================================================== */
 
-// Pełne nazwy krajów z kodów (PL -> Poland), wbudowane w przeglądarkę.
-const regionNames = (typeof Intl !== 'undefined' && Intl.DisplayNames)
-  ? new Intl.DisplayNames(['en'], { type: 'region' }) : null;
-
-function countryLabel(code) {
-  if (!code) return 'Unknown';
-  try { return (regionNames && regionNames.of(code)) || code; } catch (e) { return code; }
-}
-
 function platformLabel(inAppBrowser) {
   if (!inAppBrowser) return 'Browser (direct)';
   return inAppBrowser.charAt(0).toUpperCase() + inAppBrowser.slice(1);
@@ -41,16 +32,6 @@ function tally(events, keyFn, labelFn) {
   return Object.keys(counts)
     .map((key) => ({ label: labelFn(key === '__unknown__' ? null : key), count: counts[key] }))
     .sort((a, b) => b.count - a.count);
-}
-
-// Najwięcej `limit` pozycji, resztę zbiera w jedną "Other (N countries)".
-function topWithOther(items, limit) {
-  if (items.length <= limit) return items;
-  const rest = items.slice(limit);
-  return items.slice(0, limit).concat({
-    label: `Other (${rest.length} countries)`,
-    count: rest.reduce((sum, i) => sum + i.count, 0)
-  });
 }
 
 function esc(s) {
@@ -298,7 +279,6 @@ function renderLeavePanel(sessions) {
     { label: 'Left after 10 s+', count: b(10, 1e9) },
     { label: 'Left, time unknown', count: left.length - known }
   ].filter((i) => i.count > 0), seen.length);
-  document.getElementById('bounceRate').textContent = pct(left.length, seen.length);
 }
 
 // Źródło wejścia: ID ad setu z reklamy Meta (utm_term, a gdy go brak, ID reklamy z
@@ -464,16 +444,13 @@ function renderStats(events) {
   document.getElementById('ctrValue').textContent = pct(clicks.length, views.length).replace('%', '') === '—'
     ? '—' : ((clicks.length / views.length) * 100).toFixed(1) + '%';
 
-  const countryTally = tally(views, (e) => e.country, countryLabel);
-  const topKnown = countryTally.find((c) => c.label !== 'Unknown');
-  document.getElementById('topCountry').textContent = topKnown ? topKnown.label : '—';
-  renderBarList('countryList', topWithOther(countryTally, 12), views.length);
   renderBarList('platformList', tally(views, (e) => e.in_app_browser, platformLabel));
   renderBarList('deviceList', tally(views, osKey, osLabel), views.length);
 
   // Nowe karty tylko z sesji nowego trackingu (mają os); starsze wpisy nie mają
   // zdarzeń leave/app_*, więc fałszowałyby procenty.
   const sessions = buildSessions(events).filter((s) => s.os);
+  if (window.MM_COUNTRIES) window.MM_COUNTRIES.render(sessions);
   renderAppPanel(sessions);
   renderLeavePanel(sessions);
   renderAdsetTable(sessions);
