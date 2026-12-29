@@ -9,6 +9,8 @@
    Okres (2026-12-29): Today, Since start albo dzien z kalendarza. Wszystkie kolumny licza sie z tego
    samego okresu, takze odsluchy i wejscia (sesja nalezy do dnia klikniecia, bez klikniecia do dnia wejscia).
    Wydatek reklamy na dzien z ad_spend_daily (funkcja ad-daily-sync, co godzine), kalendarz z meta_spend_daily.
+   Kalendarz: jeden dzien albo zakres dat ("2026-12-28..2027-01-03"), dzisiejszy dzien zawsze na zywo.
+   Propozycje wylaczenia nad tabela: reguly i wyglad w proposals.js, decyzja Marka w ad_proposals.
    Sortowanie po kilku kolumnach: suma miejsc reklamy w kazdej wybranej kolumnie, bo koszty prawie nigdy
    sie nie powtarzaja i zwykle "najpierw jedna, potem druga" nic by nie dalo.
    Wymaga stats-api.js, RELEASE_SLUG i (dla odsluchow) stats.js. */
@@ -32,11 +34,15 @@
     manual_activate: ['Turned on manually', 'wlaczony_recznie'],
     budget: ['Budget changed', 'czeka'],
   };
-  // Kolumny do sortowania po kilku naraz i kierunek, w ktorym jest lepiej (1: mniej, -1: wiecej)
-  const BEST_DIR = { budget: -1, spend: -1, clicks: -1, cpr: 1, listens: -1, cpl: 1, rate: -1, views: -1 };
+  // Kolumny do sortowania po kilku naraz i kierunek na start (1: od najmniejszych, -1: od najwiekszych)
+  const DEFAULT_DIR = { budget: -1, spend: -1, clicks: -1, cpr: 1, listens: -1, cpl: 1, rate: -1, views: -1 };
   const COLUMN_LABEL = { budget: 'Budget/day', spend: 'Spend', clicks: 'Button clicks', cpr: 'Cost per click', listens: 'Listens 30 s+', cpl: 'Cost per listen', rate: 'Listen rate', views: 'Views' };
   const TZ = 'Europe/Warsaw';
   const DAY_MS = 24 * 3600 * 1000;
+  const PAGE_ROWS = 1000;                    // Supabase oddaje najwyzej tyle wierszy naraz
+  const RECENT_DAYS = 3;                     // tyle pelnych dni patrza wstecz propozycje
+  const BULK_POLL_TRIES = 30;                // wylaczenie kilkudziesieciu reklam trwa do 2 minut
+  const STALE_MS = 30 * 60 * 1000;           // starsze dane z Mety: bez propozycji
   const SLUG = typeof RELEASE_SLUG !== 'undefined' ? RELEASE_SLUG : '';
   const COLLAPSE_KEY = 'mm_ag_collapsed_' + SLUG;
   const HIDE_OFF_KEY = 'mm_ag_hideoff_' + SLUG;
@@ -45,7 +51,9 @@
     period: 'today', sortKey: 'spend', sortDir: -1, pending: {},
     multi: false, multiKeys: [], userSorted: false,
     hideOff: localStorage.getItem(HIDE_OFF_KEY) === '1',
-    calOpen: false, calMonth: null, calDays: {}, dayData: {},
+    calOpen: false, calMonth: null, calDays: {}, dayData: {}, calRange: false, rangeStart: null,
+    recent: null, keptToday: {}, shownPlan: null,
+    prop: { editing: false, picked: new Set(), showStay: false, busy: false, message: '' },
     collapsed: localStorage.getItem(COLLAPSE_KEY) === '1',
   };
 
@@ -63,15 +71,34 @@
     return res.status === 204 || res.status === 201 ? null : res.json();
   }
 
+  async function apiPages(path) {
+    const out = [];
+    for (let offset = 0; ; offset += PAGE_ROWS) {
+      const rows = await api(`${path}&limit=${PAGE_ROWS}&offset=${offset}`) || [];
+      out.push(...rows);
+      if (rows.length < PAGE_ROWS) return out;
+    }
+  }
+
   const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: TZ });
   const dayOf = (iso) => dayFormat.format(new Date(iso));
   const todayKey = () => dayFormat.format(new Date());
-  const isDay = (period) => period !== 'today' && period !== 'total';
+  const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const isDates = (period) => period !== 'today' && period !== 'total';
+  // "2026-12-28" albo "2026-12-28..2027-01-03" z kalendarza
+  function bounds(period) {
+    const [from, to] = period.split('..');
+    return { from, to: to || from };
+  }
   const dayLabel = (day) => new Date(day + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  function periodLabel(period) {
+    const { from, to } = bounds(period);
+    return from === to ? dayLabel(from) : `${dayLabel(from)} to ${dayLabel(to)}`;
+  }
 
-  // Sesje podzielone na dni (czas polski), grupy per ad set liczone raz na dzien (groupAdsets ze stats.js).
+  // Sesje podzielone na dni (czas polski), grupy per ad set liczone raz na okres (groupAdsets ze stats.js).
   let dayCache = { source: null, sessions: {}, groups: {} };
-  function dayGroups(day) {
+  function groupsBetween(from, to) {
     const source = window.MM_SESSIONS;
     if (!source || typeof groupAdsets !== 'function') return {};
     if (dayCache.source !== source) {
@@ -84,29 +111,38 @@
       });
       dayCache = { source, sessions, groups: {} };
     }
-    if (!dayCache.groups[day]) {
-      dayCache.groups[day] = Object.fromEntries(groupAdsets(dayCache.sessions[day] || []).map((g) => [g.name, g]));
+    const key = `${from}..${to}`;
+    if (!dayCache.groups[key]) {
+      const sessions = Object.keys(dayCache.sessions).filter((d) => d >= from && d <= to).flatMap((d) => dayCache.sessions[d]);
+      dayCache.groups[key] = Object.fromEntries(groupAdsets(sessions).map((g) => [g.name, g]));
     }
-    return dayCache.groups[day];
+    return dayCache.groups[key];
   }
 
   // Odsluchy, wejscia i CTR z naszego pomiaru, z tego samego okresu co wydatek.
   function sessionStats(r) {
-    const groups = state.period === 'total' ? (window.MM_ADSET_GROUPS || {})
-      : dayGroups(state.period === 'today' ? todayKey() : state.period);
+    const { from, to } = bounds(state.period === 'today' ? todayKey() : state.period);
+    const groups = state.period === 'total' ? (window.MM_ADSET_GROUPS || {}) : groupsBetween(from, to);
     return groups[r.adset_id] || { views: 0, clicks: 0, opens: 0, listens: 0, mob: 0, quick: 0 };
   }
 
   function periodSpend(r) {
     if (state.period === 'today') return Number(r.spend_today);
     if (state.period === 'total') return Number(r.spend_total);
-    return daySpendMissing() ? null : state.dayData[state.period].spend[r.adset_id] || 0;
+    if (spendUnknown()) return null;
+    const data = state.dayData[state.period];
+    return ((data && data.spend[r.adset_id]) || 0) + (hasToday(state.period) ? Number(r.spend_today) : 0);
   }
-  // Dzien z kalendarza, dla ktorego nie ma jeszcze wydatku reklam (zapis co godzine).
-  function daySpendMissing() {
-    const data = isDay(state.period) && state.dayData[state.period];
-    return Boolean(data) && !Object.keys(data.spend).length;
+  const hasToday = (period) => bounds(period).from <= todayKey() && bounds(period).to >= todayKey();
+  // Dni z kalendarza, dla ktorych nie ma jeszcze wydatku reklam (zapis co godzine, dzisiaj idzie na zywo).
+  function missingDays() {
+    const data = isDates(state.period) && state.dayData[state.period];
+    if (!data) return [];
+    const { from, to } = bounds(state.period);
+    return Object.keys(state.calDays).filter((d) => d >= from && d <= to && d !== todayKey() && !data.days.has(d));
   }
+  // Klikniecia obejmuja caly zakres, wiec przy brakujacym dniu koszt reklamy bylby za niski: pokazujemy kreske.
+  const spendUnknown = () => missingDays().length > 0;
 
   function metrics(r) {
     const s = sessionStats(r);
@@ -125,17 +161,17 @@
   // Reklama w trakcie zmiany zostaje widoczna, zeby bylo widac "saving…".
   const visibleRows = () => state.rows.filter((r) => !state.hideOff || adOn(r) || state.pending[r.adset_id]);
 
-  // Suma miejsc w wybranych kolumnach (1 = najlepsza reklama); brak wartosci to ostatnie miejsce.
+  // Suma miejsc w wybranych kolumnach, w kierunku wybranym strzalka; brak wartosci to ostatnie miejsce.
   function combinedOrder(rows) {
     const values = rows.map(metrics);
-    const placeOf = (key, i) => {
+    const placeOf = ({ key, dir }, i) => {
       const mine = values[i][key];
       if (mine == null) return rows.length;
-      return 1 + values.filter((v) => v[key] != null && BEST_DIR[key] * (v[key] - mine) < 0).length;
+      return 1 + values.filter((v) => v[key] != null && dir * (v[key] - mine) < 0).length;
     };
     return rows
       .map((row, i) => {
-        const places = state.multiKeys.map((key) => placeOf(key, i));
+        const places = state.multiKeys.map((column) => placeOf(column, i));
         return { row, sum: places.reduce((a, b) => a + b, 0), first: places[0], spend: values[i].spend };
       })
       .sort((a, b) => a.sum - b.sum || a.first - b.first || b.spend - a.spend)
@@ -193,7 +229,11 @@
     const on = state.rows.filter(adOn).length;
     let spend = 0, clicks = 0, listens = 0;
     state.rows.forEach((r) => { const m = metrics(r); spend += m.spend; clicks += m.clicks; listens += m.listens; });
-    if (daySpendMissing()) spend = state.calDays[state.period] || 0;   // suma kampanii z Mety jest znana
+    if (spendUnknown()) {   // suma kampanii z Mety jest znana takze dla brakujacych dni
+      const { from, to } = bounds(state.period);
+      spend = Object.keys(state.calDays).filter((d) => d >= from && d <= to && d !== todayKey()).reduce((s, d) => s + state.calDays[d], 0)
+        + (hasToday(state.period) ? state.rows.reduce((s, r) => s + Number(r.spend_today), 0) : 0);
+    }
     const c = state.campaign;
     const day1 = c ? `Day 1 rule: ${esc(c.day1)} from ${esc(String(c.start_time).slice(0, 5))}, an ad is paused at ${usd(c.threshold_usd)} with no button click.` : '';
     return `<div class="ag-summary">
@@ -203,39 +243,39 @@
       <span class="ag-chip">Waiting <b>${count('czeka')}</b></span>
       <span class="ag-chip">Spend <b>${usd(spend)}</b></span>
       <span class="ag-chip">Button clicks <b>${clicks}</b></span>
-      <span class="ag-chip">Cost per click <b>${clicks ? usd(spend / clicks) : '—'}</b></span>
+      <span class="ag-chip">Cost per click <b>${clicks && spend ? usd(spend / clicks) : '—'}</b></span>
       <span class="ag-chip">Listens 30 s+ <b>${listens}</b></span>
-      <span class="ag-chip">Cost per listen <b>${listens ? usd(spend / listens) : '—'}</b></span>
+      <span class="ag-chip">Cost per listen <b>${listens && spend ? usd(spend / listens) : '—'}</b></span>
     </div>
-    <p class="panel-foot">${day1} All numbers follow the chosen period (Today, Since start or a day from the calendar); a visit counts on the day of its click. Meta spend lags 5 to 15 minutes. Click a header to sort, a budget to change it.</p>`;
+    <p class="panel-foot">${day1} All numbers follow the chosen period (Today, Since start or dates from the calendar); a visit counts on the day of its click. Meta spend lags 5 to 15 minutes. Click a header to sort, a budget to change it.</p>`;
   }
 
   // Pasek nad tabela: chowanie wylaczonych i sortowanie po kilku kolumnach.
   function toolsHtml() {
     const off = hiddenCount();
-    const picked = state.multiKeys.map((k) => COLUMN_LABEL[k]).join(' + ');
-    const hint = !state.multi ? '' : picked ? `Best overall in: <b>${esc(picked)}</b>` : 'Click the column headers you want to combine, for example Cost per click and Listens 30 s+.';
+    const picked = state.multiKeys.map((c, i) => `<span class="ag-sortchip"><button type="button" data-sortflip="${c.key}" title="Flip the direction">${i + 1}. ${esc(COLUMN_LABEL[c.key])} <b>${c.dir < 0 ? '▼' : '▲'}</b></button><button type="button" data-sortdrop="${c.key}" aria-label="Remove ${esc(COLUMN_LABEL[c.key])} from sorting">×</button></span>`).join('');
+    const hint = !state.multi ? '' : picked ? '▲ lowest first, ▼ highest first. Click to flip.' : 'Click the column headers you want to combine, for example Cost per click and Listens 30 s+.';
     return `<div class="ag-tools">
       <button class="ag-tab${state.hideOff ? ' active' : ''}" id="agHideOff" type="button" aria-pressed="${state.hideOff}">${state.hideOff ? 'Show' : 'Hide'} turned off ads (${off})</button>
       <button class="ag-tab${state.multi ? ' active' : ''}" id="agMulti" type="button" aria-pressed="${state.multi}">Sort by several columns</button>
-      ${hint ? `<span class="ag-hint">${hint}</span>` : ''}</div>`;
+      ${state.multi ? picked : ''}${hint ? `<span class="ag-hint">${hint}</span>` : ''}</div>`;
   }
 
   function th(key, label, cls) {
     const extra = cls ? ' ' + cls : '';
     if (state.multi) {
-      if (!BEST_DIR[key]) return `<th class="${extra.trim()}">${label}</th>`;
-      const place = state.multiKeys.indexOf(key);
-      const mark = place < 0 ? '' : ` <span class="ag-order">${place + 1}${BEST_DIR[key] < 0 ? '▼' : '▲'}</span>`;
+      if (!DEFAULT_DIR[key]) return `<th class="${extra.trim()}">${label}</th>`;
+      const place = state.multiKeys.findIndex((c) => c.key === key);
+      const mark = place < 0 ? '' : ` <span class="ag-order">${place + 1}${state.multiKeys[place].dir < 0 ? '▼' : '▲'}</span>`;
       return `<th class="ag-sort${extra}${place < 0 ? '' : ' ag-picked'}" data-sort="${key}">${label}${mark}</th>`;
     }
     const arrow = state.sortKey === key ? (state.sortDir < 0 ? ' ▼' : ' ▲') : '';
     return `<th class="ag-sort${extra}" data-sort="${key}">${label}${arrow}</th>`;
   }
 
-  // Kolumna Guard: teraz albo (dzien z kalendarza) ostatnia zmiana tego dnia, reszta zmian w podpowiedzi.
+  // Kolumna Guard: teraz albo (daty z kalendarza) ostatnia zmiana z tych dni, reszta zmian w podpowiedzi.
   function guardInfo(r) {
-    if (!isDay(state.period)) {
+    if (!isDates(state.period)) {
       return { guard: r.guard, label: GUARD_LABEL[r.guard] || r.guard, when: r.guard_at && r.guard !== 'czeka' ? hhmm(r.guard_at) : '', title: '' };
     }
     const data = state.dayData[state.period];
@@ -243,7 +283,9 @@
     const last = events[events.length - 1];
     if (!last) return { guard: 'czeka', label: 'No change', when: '', title: '' };
     const [label, guard] = DAY_ACTION[last.action];
-    return { guard, label, when: hhmm(last.created_at), title: events.map((e) => `${hhmm(e.created_at)} ${DAY_ACTION[e.action][0]}`).join(', ') };
+    const { from, to } = bounds(state.period);
+    const stamp = (iso) => (from === to ? hhmm(iso) : `${dayLabel(dayOf(iso))} ${hhmm(iso)}`);
+    return { guard, label, when: stamp(last.created_at), title: events.map((e) => `${stamp(e.created_at)} ${DAY_ACTION[e.action][0]}`).join(', ') };
   }
 
   // ---------- kalendarz ----------
@@ -259,7 +301,7 @@
     const ids = new Set(state.rows.map((r) => r.adset_id));
     const days = {};
     Object.keys(state.calDays).forEach((day) => {
-      const clicks = Object.values(dayGroups(day)).reduce((s, g) => s + (ids.has(g.name) ? g.clicks : 0), 0);
+      const clicks = Object.values(groupsBetween(day, day)).reduce((s, g) => s + (ids.has(g.name) ? g.clicks : 0), 0);
       days[day] = { spend: state.calDays[day], clicks };
     });
     if (state.rows.length) {
@@ -275,21 +317,27 @@
     const days = calendarDays();
     const known = Object.keys(days).sort();
     if (!known.length) return '<p class="empty-state">No days yet</p>';
-    const month = state.calMonth || monthOf(isDay(state.period) ? state.period : known[known.length - 1]);
+    const month = state.calMonth || monthOf(isDates(state.period) ? bounds(state.period).to : known[known.length - 1]);
     const [y, m] = month.split('-').map(Number);
     const blanks = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7;   // tydzien od poniedzialku
     const count = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    const selected = state.period === 'today' ? todayKey() : state.period;
+    const { from, to } = bounds(state.period === 'today' ? todayKey() : state.period);
+    const mark = (day) => (day === from || day === to ? ' active' : day > from && day < to ? ' ag-in' : '');
     let cells = '<span></span>'.repeat(blanks);
     for (let d = 1; d <= count; d++) {
       const day = `${month}-${String(d).padStart(2, '0')}`;
       const info = days[day];
       cells += info
-        ? `<button type="button" class="ag-day${day === selected ? ' active' : ''}" data-day="${day}" aria-label="${esc(dayLabel(day))}, spend ${usd(info.spend)}"><b>${d}</b><span>${usd(info.spend)}</span><small>${info.clicks ? usd(info.spend / info.clicks) + '<em>/click</em>' : 'no clicks'}</small></button>`
+        ? `<button type="button" class="ag-day${mark(day)}" data-day="${day}" aria-label="${esc(dayLabel(day))}, spend ${usd(info.spend)}"><b>${d}</b><span>${usd(info.spend)}</span><small>${info.clicks ? usd(info.spend / info.clicks) + '<em>/click</em>' : 'no clicks'}</small></button>`
         : `<span class="ag-day ag-day-empty"><b>${d}</b></span>`;
     }
     const title = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-    return `<div class="ag-cal-head">
+    const step = !state.calRange ? '' : state.rangeStart ? `From ${dayLabel(state.rangeStart)}. Now click the last day.` : 'Click the first day.';
+    return `<div class="ag-cal-mode">
+        <button type="button" class="ag-tab${state.calRange ? '' : ' active'}" data-calmode="day">One day</button>
+        <button type="button" class="ag-tab${state.calRange ? ' active' : ''}" data-calmode="range">Date range</button>
+        ${step ? `<span class="ag-hint">${esc(step)}</span>` : ''}</div>
+      <div class="ag-cal-head">
         <button type="button" class="ag-tab" data-month="${shiftMonth(month, -1)}" aria-label="Previous month" ${month <= monthOf(known[0]) ? 'disabled' : ''}>‹</button>
         <b>${esc(title)}</b>
         <button type="button" class="ag-tab" data-month="${shiftMonth(month, 1)}" aria-label="Next month" ${month >= monthOf(known[known.length - 1]) ? 'disabled' : ''}>›</button>
@@ -301,9 +349,9 @@
     document.querySelectorAll('#agPanel [data-period]').forEach((b) => b.classList.toggle('active', b.dataset.period === state.period));
     const btn = document.getElementById('agCalBtn');
     if (btn) {
-      btn.classList.toggle('active', isDay(state.period));
+      btn.classList.toggle('active', isDates(state.period));
       btn.setAttribute('aria-expanded', String(state.calOpen));
-      btn.textContent = `📅 ${isDay(state.period) ? dayLabel(state.period) : 'Calendar'}`;
+      btn.textContent = `📅 ${isDates(state.period) ? periodLabel(state.period) : 'Calendar'}`;
     }
     const cal = document.getElementById('agCal');
     if (cal) {
@@ -312,17 +360,34 @@
     }
   }
 
-  async function loadDay(day) {
-    const from = new Date(Date.parse(day + 'T00:00:00Z') - DAY_MS).toISOString();
-    const to = new Date(Date.parse(day + 'T00:00:00Z') + 2 * DAY_MS).toISOString();
+  async function loadDates(period) {
+    const { from, to } = bounds(period);
+    const logFrom = new Date(Date.parse(from + 'T00:00:00Z') - DAY_MS).toISOString();
+    const logTo = new Date(Date.parse(to + 'T00:00:00Z') + 2 * DAY_MS).toISOString();
     const [spendRows, logRows] = await Promise.all([
-      api(`ad_spend_daily?release_slug=eq.${encodeURIComponent(SLUG)}&day=eq.${day}&select=adset_id,spend`),
+      apiPages(`ad_spend_daily?release_slug=eq.${encodeURIComponent(SLUG)}&day=gte.${from}&day=lte.${to}&select=adset_id,day,spend&order=day.asc,adset_id.asc`),
       // dziennik jest dodatkiem: bez niego dzien i tak ma wydatek i klikniecia
-      api(`ad_guard_log?created_at=gte.${from}&created_at=lt.${to}&action=neq.error&select=adset_id,action,created_at&order=id.asc`).catch(() => []),
+      apiPages(`ad_guard_log?created_at=gte.${logFrom}&created_at=lt.${logTo}&action=neq.error&select=adset_id,action,created_at&order=id.asc`).catch(() => []),
     ]);
-    const log = {};
-    (logRows || []).filter((e) => dayOf(e.created_at) === day).forEach((e) => { (log[e.adset_id] = log[e.adset_id] || []).push(e); });
-    return { spend: Object.fromEntries((spendRows || []).map((x) => [x.adset_id, Number(x.spend)])), log };
+    const spend = {}, days = new Set(), log = {};
+    spendRows.filter((x) => x.day !== todayKey()).forEach((x) => {
+      spend[x.adset_id] = (spend[x.adset_id] || 0) + Number(x.spend);
+      days.add(x.day);
+    });
+    logRows.filter((e) => dayOf(e.created_at) >= from && dayOf(e.created_at) <= to).forEach((e) => { (log[e.adset_id] = log[e.adset_id] || []).push(e); });
+    return { spend, days, log };
+  }
+
+  // Zakres: pierwsze klikniecie to poczatek (od razu go widac), drugie to koniec.
+  function pickDay(day) {
+    if (!state.calRange) return setPeriod(day);
+    if (!state.rangeStart) {
+      state.rangeStart = day;
+      return setPeriod(day);
+    }
+    const [from, to] = [state.rangeStart, day].sort();
+    state.rangeStart = null;
+    return setPeriod(from === to ? from : `${from}..${to}`);
   }
 
   async function setPeriod(period) {
@@ -330,23 +395,23 @@
     const previous = state.period;
     state.period = next;
     render();
-    if (!isDay(next)) return;
+    if (!isDates(next)) return;
     try {
-      state.dayData[next] = await loadDay(next);   // zawsze swieze, zapamietany dzien widac w trakcie
+      state.dayData[next] = await loadDates(next);   // zawsze swieze, zapamietane daty widac w trakcie
     } catch (err) {
       if (state.dayData[next] || state.period !== next) return;
-      state.period = isDay(previous) && !state.dayData[previous] ? 'today' : previous;
-      window.alert('Could not load this day. Try again in a moment.');
+      state.period = isDates(previous) && !state.dayData[previous] ? 'today' : previous;
+      window.alert('Could not load these dates. Try again in a moment.');
     }
     render();
   }
 
   // Co minute: Meta i klikniecia (load), nowe zdarzenia strony (stats.js) i wybrany dzien z kalendarza.
   async function refreshAll() {
-    const day = isDay(state.period) ? state.period : null;
+    const dates = isDates(state.period) ? state.period : null;
     await Promise.all([
       typeof refreshStats === 'function' ? refreshStats().catch(() => {}) : null,
-      day ? loadDay(day).then((data) => { state.dayData[day] = data; }).catch(() => {}) : null,
+      dates ? loadDates(dates).then((data) => { state.dayData[dates] = data; }).catch(() => {}) : null,
     ]);
     await load();
   }
@@ -354,8 +419,12 @@
   function sortBy(key, additive) {
     if (additive && !state.multi) startMulti();
     if (state.multi) {
-      if (!BEST_DIR[key]) return;
-      state.multiKeys = state.multiKeys.includes(key) ? state.multiKeys.filter((k) => k !== key) : state.multiKeys.concat(key);
+      if (!DEFAULT_DIR[key]) return;
+      // kolejne klikniecia w naglowek: wybierz, odwroc kierunek, usun
+      const column = state.multiKeys.find((c) => c.key === key);
+      if (!column) state.multiKeys = state.multiKeys.concat({ key, dir: DEFAULT_DIR[key], flipped: false });
+      else if (!column.flipped) flipColumn(key);
+      else dropColumn(key);
       return;
     }
     state.sortDir = state.sortKey === key ? -state.sortDir : (key === 'name' ? 1 : -1);
@@ -363,10 +432,136 @@
     state.userSorted = true;
   }
 
-  // Kolumna wybrana wczesniej zostaje jako pierwsza.
+  function flipColumn(key) {
+    state.multiKeys = state.multiKeys.map((c) => (c.key === key ? { key, dir: -c.dir, flipped: true } : c));
+  }
+  function dropColumn(key) {
+    state.multiKeys = state.multiKeys.filter((c) => c.key !== key);
+  }
+
+  // Kolumna wybrana wczesniej zostaje jako pierwsza, ze swoim kierunkiem.
   function startMulti() {
     state.multi = true;
-    state.multiKeys = state.userSorted && BEST_DIR[state.sortKey] ? [state.sortKey] : [];
+    state.multiKeys = state.userSorted && DEFAULT_DIR[state.sortKey] ? [{ key: state.sortKey, dir: state.sortDir, flipped: false }] : [];
+  }
+
+  // ---------- propozycje wylaczenia (proposals.js) ----------
+
+  // Udzial Europy w kliknieciach reklamy o znanym kraju.
+  function europeShare() {
+    const seen = {};
+    window.MM_SESSIONS.forEach((s) => {
+      if (!s.click || !s.country || !s.adset) return;
+      const x = seen[s.adset] = seen[s.adset] || { all: 0, europe: 0 };
+      x.all++;
+      if (window.MM_PROPOSALS.EUROPE.has(s.country)) x.europe++;
+    });
+    return (id) => (seen[id] ? seen[id].europe / seen[id].all : null);
+  }
+
+  // Plan na teraz albo null, gdy kampania stoi, dane sa stare albo jeszcze nie wczytane.
+  function proposalPlan() {
+    const c = state.campaign;
+    const live = state.rows.filter((r) => r.ad_id && r.ad_status === 'ACTIVE' && r.status === 'ACTIVE');
+    if (!window.MM_PROPOSALS || !window.MM_SESSIONS || !state.recent || !c || c.meta_status !== 'ACTIVE' || !live.length) return null;
+    const updated = Math.max(...live.map((r) => Date.parse(r.updated_at) || 0));
+    if (Date.now() - updated > STALE_MS) return null;
+    const today = todayKey(), first = String(c.day1).slice(0, 10);
+    const day = Math.round((Date.parse(today) - Date.parse(first)) / DAY_MS) + 1;
+    if (day < 1) return null;
+    const dates = [];
+    for (let n = RECENT_DAYS; n >= 1; n--) dates.push(isoDay(Date.parse(today) - n * DAY_MS));
+    const share = europeShare(), totals = window.MM_ADSET_GROUPS || {};
+    const measured = (group) => ({ clicks: group ? group.clicks : 0, listens: group ? group.listens : 0 });
+    const ads = live.map((r) => {
+      const id = r.adset_id;
+      return {
+        adset_id: id, label: shortName(r.name), nn: numberOf(r.name), budget: Number(r.daily_budget || 0),
+        spend: Number(r.spend_total), clicks: Number(r.clicks_total), listens: measured(totals[id]).listens, europe: share(id),
+        today: { spend: Number(r.spend_today), clicks: Number(r.clicks_today), listens: measured(groupsBetween(today, today)[id]).listens },
+        days: dates.filter((d) => d >= first).map((d) => Object.assign({ spend: (state.recent[d] || {})[id] || 0 }, measured(groupsBetween(d, d)[id]))),
+      };
+    });
+    const totalSpend = state.rows.reduce((s, r) => s + Number(r.spend_total), 0);
+    // potrzebny tylko w dniu 2: wszystko, co kampania wydala przed dzisiaj
+    const day1Spend = totalSpend - state.rows.reduce((s, r) => s + Number(r.spend_today), 0);
+    return window.MM_PROPOSALS.plan({ day, ads, totalSpend, day1Spend, kept: state.keptToday });
+  }
+
+  // Marek zatwierdza dokladnie to, co widzi: w trakcie edycji i zapisu plan sie nie zmienia.
+  function proposalHtml() {
+    const frozen = (state.prop.editing || state.prop.busy) && state.shownPlan;
+    if (!frozen) state.shownPlan = proposalPlan();
+    return state.shownPlan ? window.MM_PROPOSALS.html(state.shownPlan, state.prop) : '';
+  }
+
+  async function decide(ids) {
+    const plan = state.shownPlan;
+    if (!plan || state.prop.busy) return;
+    const chosen = plan.off.concat(plan.stay).filter((ad) => ids.has(ad.adset_id));
+    const kept = Object.fromEntries(plan.off.filter((ad) => !ids.has(ad.adset_id)).map((ad) => [ad.adset_id, ad.code]));
+    if (chosen.length && !window.confirm(`Turn OFF ${chosen.length} ${chosen.length === 1 ? 'ad' : 'ads'}?\n\n${chosen.map((ad) => ad.label).join('\n')}`)) return;
+    Object.assign(state.prop, { editing: false, busy: true, message: '' });
+    chosen.forEach((ad) => { state.pending[ad.adset_id] = true; });
+    render();
+    let message = '';
+    try {
+      if (chosen.length) await api('ad_guard_commands', { method: 'POST', body: JSON.stringify(chosen.map((ad) => ({ adset_id: ad.adset_id, want_status: 'PAUSED' }))) });
+      const brief = ({ adset_id, label, code, rank, score, spend, clicks, listens, europe }) => ({ adset_id, label, code, rank, score, spend, clicks, listens, europe });
+      const record = {
+        release_slug: SLUG, campaign_id: state.campaign.campaign_id, campaign_day: plan.day, proposed: plan.off.map(brief),
+        turned_off: chosen.map((ad) => ad.adset_id), kept, changed: chosen.length !== plan.off.length || Object.keys(kept).length > 0,
+      };
+      // zapis decyzji to nauka na pozniej: gdy sie nie uda, reklamy i tak sa wylaczane
+      const saved = await api('ad_proposals', { method: 'POST', body: JSON.stringify(record) }).then(() => true, () => false);
+      if (saved) Object.assign(state.keptToday, kept);
+      message = chosen.length ? await waitUntilOff(chosen)
+        : saved ? 'Saved: these ads stay on today.' : 'Could not save your choice. Nothing was turned off, try again.';
+    } catch (err) {
+      message = 'Could not turn the ads off. Check the table and try again.';
+    }
+    chosen.forEach((ad) => { delete state.pending[ad.adset_id]; });
+    Object.assign(state.prop, { busy: false, message });
+    await load();
+  }
+
+  async function waitUntilOff(chosen) {
+    let left = chosen;
+    for (let i = 0; i < BULK_POLL_TRIES && left.length; i++) {
+      await new Promise((r) => setTimeout(r, POLL_MS));
+      const rows = await api(`ad_guard_adsets?release_slug=eq.${encodeURIComponent(SLUG)}&select=adset_id,ad_status`).catch(() => null);
+      if (!rows) continue;
+      const paused = new Set(rows.filter((r) => r.ad_status === 'PAUSED').map((r) => r.adset_id));
+      left = chosen.filter((ad) => !paused.has(ad.adset_id));
+    }
+    const done = chosen.length - left.length;
+    return left.length ? `${done} of ${chosen.length} ads are off. Still on: ${left.map((ad) => ad.label).join(', ')}. If they are still on in 5 minutes, use their switches.`
+      : `Done: ${done} ${done === 1 ? 'ad' : 'ads'} turned off.`;
+  }
+
+  // Klikniecia w rubryce z propozycjami; true, gdy klikniecie bylo tutaj.
+  function proposalClick(target) {
+    const hit = (id) => target.closest('#' + id);
+    if (hit('agpApprove')) decide(new Set(state.shownPlan.off.map((ad) => ad.adset_id)));
+    else if (hit('agpSave')) decide(new Set(state.prop.picked));
+    else if (hit('agpEdit')) Object.assign(state.prop, { editing: true, message: '', picked: new Set(state.shownPlan.off.map((ad) => ad.adset_id)) });
+    else if (hit('agpCancel')) state.prop.editing = false;
+    else if (hit('agpStay')) state.prop.showStay = !state.prop.showStay;
+    else return false;
+    render();
+    return true;
+  }
+
+  function proposalPick(input) {
+    if (input.checked) state.prop.picked.add(input.dataset.propose); else state.prop.picked.delete(input.dataset.propose);
+    const save = document.getElementById('agpSave');
+    if (save) save.textContent = window.MM_PROPOSALS.saveLabel(state.prop.picked.size);
+  }
+
+  // Numer reklamy w rankingu propozycji (od startu, wsrod wlaczonych).
+  function rankHtml(r) {
+    const ad = state.shownPlan && adOn(r) && state.shownPlan.stay.concat(state.shownPlan.off).find((x) => x.adset_id === r.adset_id);
+    return ad ? ` <span class="ag-rank" title="Ranking since start among the ads that are on, #1 is the best">#${ad.rank}</span>` : '';
   }
 
   function rowHtml(r) {
@@ -380,7 +575,7 @@
         <input type="checkbox" data-adset="${esc(r.adset_id)}" ${on ? 'checked' : ''} ${busy ? 'disabled' : ''}><span></span></label>
         ${busy ? '<br><small>saving…</small>' : ''}</td>
       <td>${thumb}</td>
-      <td class="ag-left" title="${esc(r.name)}">${esc(shortName(r.name))}<br><small>${esc(r.ad_effective_status || r.effective_status || '')}</small></td>
+      <td class="ag-left" title="${esc(r.name)}">${esc(shortName(r.name))}${rankHtml(r)}<br><small>${esc(r.ad_effective_status || r.effective_status || '')}</small></td>
       <td><button class="ag-budget" data-budget="${esc(r.adset_id)}" title="Change daily budget" ${busy ? 'disabled' : ''}>${m.budget == null ? '—' : usd(m.budget)}</button></td>
       <td>${m.spend == null ? '—' : usd(m.spend)}</td><td>${m.clicks}</td><td>${m.cpr == null ? '—' : usd(m.cpr)}</td>
       <td class="col-key">${m.listens}</td><td>${m.cpl == null ? '—' : usd(m.cpl)}</td>
@@ -396,16 +591,19 @@
     if (toggle) toggle.textContent = state.collapsed ? 'Show ads ▾' : 'Hide ads ▴';
     renderPeriod();
     if (!state.rows.length) { el.innerHTML = campaignBarHtml() + guardBarHtml() + '<p class="empty-state">No Meta data yet. The guard fills this table every 5 minutes.</p>'; return; }
-    const day = isDay(state.period);
-    if (day && !state.dayData[state.period]) { el.innerHTML = campaignBarHtml() + guardBarHtml() + `<p class="empty-state">Loading ${esc(dayLabel(state.period))}…</p>`; return; }
-    const missing = daySpendMissing() ? '<p class="empty-state">Spend per ad is not saved for this day yet. It updates every hour.</p>' : '';
+    const top = campaignBarHtml() + guardBarHtml() + proposalHtml();
+    const dates = isDates(state.period);
+    if (dates && !state.dayData[state.period]) { el.innerHTML = top + `<p class="empty-state">Loading ${esc(periodLabel(state.period))}…</p>`; return; }
+    const unsaved = missingDays();
+    const missing = unsaved.length ? `<p class="empty-state">Spend per ad is not saved yet for ${esc(unsaved.map(dayLabel).join(', '))}. It updates every 30 minutes.</p>` : '';
+    const changes = !dates ? 'Guard' : state.period.includes('..') ? 'Changes in these days' : 'Changes that day';
     const rows = sortedRows();
     const body = rows.length ? rows.map(rowHtml).join('') : '<tr><td colspan="13" class="empty-state">All ads are turned off. Click "Show turned off ads" to see them.</td></tr>';
     const table = state.collapsed ? '' : `${toolsHtml()}<table class="adset-table ag-table"><thead><tr>
-      ${th('on', day ? 'Ad on now' : 'Ad on')}<th></th>${th('name', 'Ad set', 'ag-left')}${th('budget', 'Budget/day')}${th('spend', 'Spend')}${th('clicks', 'Button clicks')}${th('cpr', 'Cost per click')}
-      ${th('listens', 'Listens 30 s+', 'col-key')}${th('cpl', 'Cost per listen')}${th('rate', 'Listen rate')}${th('views', 'Views')}<th>CTR</th><th class="ag-left">${day ? 'Changes that day' : 'Guard'}</th>
+      ${th('on', dates ? 'Ad on now' : 'Ad on')}<th></th>${th('name', 'Ad set', 'ag-left')}${th('budget', 'Budget/day')}${th('spend', 'Spend')}${th('clicks', 'Button clicks')}${th('cpr', 'Cost per click')}
+      ${th('listens', 'Listens 30 s+', 'col-key')}${th('cpl', 'Cost per listen')}${th('rate', 'Listen rate')}${th('views', 'Views')}<th>CTR</th><th class="ag-left">${changes}</th>
       </tr></thead><tbody>${body}</tbody></table>`;
-    el.innerHTML = campaignBarHtml() + guardBarHtml() + summaryHtml() + missing + table;
+    el.innerHTML = top + summaryHtml() + missing + table;
   }
 
   // Pozostale zrodla (link w bio itp.) zostaja w starej tabeli "Ad sets and sources", bez ad setow z tej tabeli.
@@ -420,16 +618,26 @@
         api(`ad_guard_adsets?release_slug=eq.${encodeURIComponent(RELEASE_SLUG)}&select=*`),
         api(`ad_guard_campaigns?release_slug=eq.${encodeURIComponent(RELEASE_SLUG)}&select=*`),
       ]);
-      state.rows = rows || [];
+      // zaraz po polnocy, przed pierwszym przebiegiem automatu, "today" w bazie to jeszcze wczoraj
+      state.rows = (rows || []).map((r) => (r.updated_at && dayOf(r.updated_at) !== todayKey() ? Object.assign({}, r, { spend_today: 0, clicks_today: 0 }) : r));
       state.campaign = (camps || [])[0] || null;
       if (state.campaign) {
         const id = encodeURIComponent(state.campaign.campaign_id);
-        const [sw, errs, cmds, spendDays] = await Promise.all([
+        const recentFrom = isoDay(Date.parse(todayKey()) - RECENT_DAYS * DAY_MS);
+        const decidedFrom = new Date(Date.now() - 2 * DAY_MS).toISOString();
+        const [sw, errs, cmds, spendDays, recent, decisions] = await Promise.all([
           api(`ad_guard_switch?campaign_id=eq.${id}&select=rule_enabled`),
           api('ad_guard_log?action=eq.error&select=reason,created_at&order=id.desc&limit=1'),
           api(`ad_guard_campaign_commands?campaign_id=eq.${id}&select=want_status,created_at,done_at,result&order=id.desc&limit=1`).catch(() => []),
           api(`meta_spend_daily?campaign_id=eq.${id}&select=day,spend_usd&order=day.asc`).catch(() => null),
+          apiPages(`ad_spend_daily?campaign_id=eq.${id}&day=gte.${recentFrom}&select=adset_id,day,spend&order=day.asc,adset_id.asc`).catch(() => null),
+          api(`ad_proposals?campaign_id=eq.${id}&created_at=gte.${decidedFrom}&select=kept,created_at&order=id.asc`).catch(() => null),
         ]);
+        if (recent) {
+          state.recent = {};
+          recent.forEach((x) => { (state.recent[x.day] = state.recent[x.day] || {})[x.adset_id] = Number(x.spend); });
+        }
+        if (decisions) state.keptToday = Object.assign({}, ...decisions.filter((x) => dayOf(x.created_at) === todayKey()).map((x) => x.kept));
         if (spendDays) state.calDays = Object.fromEntries(spendDays.filter((x) => Number(x.spend_usd) > 0).map((x) => [x.day, Number(x.spend_usd)]));
         state.campCmd = (cmds || [])[0] || null;
         state.ruleEnabled = !(sw && sw[0] && sw[0].rule_enabled === false);
@@ -537,12 +745,20 @@
       const tab = e.target.closest('[data-period]');
       if (tab) { setPeriod(tab.dataset.period); return; }
       const day = e.target.closest('button[data-day]');
-      if (day) { setPeriod(day.dataset.day); return; }
+      if (day) { pickDay(day.dataset.day); return; }
+      const mode = e.target.closest('button[data-calmode]');
+      if (mode) { state.calRange = mode.dataset.calmode === 'range'; state.rangeStart = null; render(); return; }
+      if (proposalClick(e.target)) return;
+      const flip = e.target.closest('button[data-sortflip]');
+      if (flip) { flipColumn(flip.dataset.sortflip); render(); return; }
+      const drop = e.target.closest('button[data-sortdrop]');
+      if (drop) { dropColumn(drop.dataset.sortdrop); render(); return; }
       const month = e.target.closest('button[data-month]');
       if (month) { state.calMonth = month.dataset.month; render(); return; }
       if (e.target.closest('#agCalBtn')) {
         state.calOpen = !state.calOpen;
         state.calMonth = null;
+        state.rangeStart = null;
         render(); return;
       }
       if (e.target.closest('#agHideOff')) {
@@ -564,6 +780,7 @@
     });
     panel.addEventListener('change', (e) => {
       if (e.target.matches('input[data-adset]')) toggleAd(e.target);
+      else if (e.target.matches('input[data-propose]')) proposalPick(e.target);
       else if (e.target.id === 'agRuleSwitch') toggleRule(e.target);
       else if (e.target.id === 'agCampSwitch') toggleCampaign(e.target);
     });

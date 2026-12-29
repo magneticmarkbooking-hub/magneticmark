@@ -1,0 +1,87 @@
+// node --test tests/ad-proposals.test.mjs
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+await import('../fadetheworldaway/stats/proposals.js');
+const { plan, html } = globalThis.MM_PROPOSALS;
+
+let id = 0;
+const ad = (spend, clicks, listens, extra = {}) => ({ adset_id: String(++id), label: 'Ad ' + id, nn: '01', budget: 5, spend, clicks, listens, europe: 0.7, today: { spend: 0, clicks: 0, listens: 0 }, days: [], ...extra });
+const day = (spend, clicks) => ({ spend, clicks, listens: 0 });
+const run = (campaignDay, ads, extra = {}) => plan({ day: campaignDay, ads, day1Spend: 100, totalSpend: 200, kept: {}, ...extra });
+const codes = (p) => Object.fromEntries(p.off.concat(p.stay).map((x) => [x.adset_id, x.code]));
+
+// Dzien 2 wydania z 2026-12-29 o 10:05: [wydatek, klikniecia, odsluchy, czy Marek wylaczyl]
+const DAY_2 = [[8.34, 22, 9, 1], [8.41, 28, 16, 0], [7.39, 20, 6, 1], [9.25, 28, 17, 0], [7.91, 27, 18, 0], [7.83, 28, 16, 0], [8.3, 22, 10, 1], [8.44, 24, 12, 1],
+  [8.15, 19, 10, 1], [9.63, 48, 25, 0], [8.4, 31, 15, 0], [8.88, 26, 15, 1], [7.73, 41, 10, 0], [8.46, 27, 17, 0], [8.3, 19, 9, 1], [7.39, 18, 9, 1]];
+
+test('day 2 proposes exactly the ads Marek turned off by hand', () => {
+  const ads = DAY_2.map(([s, c, l]) => ad(s, c, l));
+  const p = run(2, ads, { day1Spend: 193.57 });
+  const expected = ads.filter((_, i) => DAY_2[i][3]).map((x) => x.adset_id).sort();
+  assert.deepEqual(p.off.map((x) => x.adset_id).sort(), expected);
+  assert.equal(p.budgetBefore, 80);
+  assert.equal(p.budgetAfter, 40);
+});
+
+test('ranking gives number 1 to the ad that is best in all four numbers', () => {
+  const ads = DAY_2.map(([s, c, l]) => ad(s, c, l));
+  const p = run(2, ads, { day1Spend: 193.57 });
+  assert.deepEqual([p.stay[0].spend, p.stay[0].rank, p.stay[0].places], [9.63, 1, [2, 1, 1, 1]]);
+  assert.deepEqual(p.stay.concat(p.off).map((x) => x.rank).sort((a, b) => a - b), ads.map((_, i) => i + 1));
+});
+
+test('day 1 follows the click cost lessons', () => {
+  const cases = [[ad(0.3, 0, 0), 'waiting'], [ad(0.62, 0, 0), 'no_click'], [ad(0.9, 2, 0), 'good'], [ad(0.7, 1, 0), 'no_listen'],
+    [ad(1.4, 2, 1), 'fewer_listens'], [ad(0.7, 1, 1), 'check_thumb'], [ad(1.2, 1, 1), 'over_1']];
+  const p = run(1, cases.map(([a]) => a));
+  assert.deepEqual(cases.map(([a]) => codes(p)[a.adset_id]), cases.map(([, code]) => code));
+  assert.equal(p.off.length, 4);
+});
+
+test('day 2 of a usual release goes down to 40 USD at most', () => {
+  const p = run(2, Array.from({ length: 12 }, (_, i) => ad(5, 20 - i, 10)), { day1Spend: 70 });
+  assert.equal(p.budgetAfter, 35);
+});
+
+test('day 3 drops ads over 0.30 USD in the last 2 days but keeps 20 USD a day', () => {
+  const good = () => ad(10, 50, 25, { days: [day(5, 25), day(5, 25)], today: day(2, 10) });
+  const bad = () => ad(10, 40, 20, { days: [day(5, 30), day(5, 10)], today: day(2, 5) });
+  const p = run(3, [good(), good(), good(), good(), bad(), bad()]);
+  assert.deepEqual(p.off.map((x) => x.code), ['over_limit', 'over_limit']);
+  const few = run(3, [good(), bad(), bad(), bad(), bad(), bad()]);
+  assert.equal(few.budgetAfter, 20);
+  assert.equal(few.stay.filter((x) => x.code === 'minimum').length, 3);
+});
+
+test('from day 4 one or two bad days are not enough', () => {
+  const keep = Array.from({ length: 4 }, () => ad(20, 100, 50, { days: [day(5, 25), day(5, 25), day(5, 25)] }));
+  const twoBad = ad(20, 90, 40, { days: [day(5, 25), day(5, 10), day(5, 10)] });
+  const threeBad = ad(20, 60, 30, { days: [day(5, 10), day(5, 12), day(5, 0)] });
+  const superAd = ad(15, 100, 60, { days: [day(5, 10), day(5, 12), day(5, 10)] });
+  const p = run(9, keep.concat(twoBad, threeBad, superAd));
+  assert.deepEqual(p.off.map((x) => x.adset_id), [threeBad.adset_id]);
+});
+
+test('from day 4 a raised budget over 40 USD is not cut', () => {
+  assert.equal(run(6, Array.from({ length: 12 }, () => ad(20, 100, 50, { days: [day(5, 25), day(5, 25), day(5, 25)] }))).off.length, 0);
+});
+
+test('after the plan only clicks at 0.15 USD or less keep running', () => {
+  const cheap = ad(50, 400, 200, { days: [day(5, 40), day(5, 38), day(5, 35)] });
+  const normal = ad(50, 250, 100, { days: [day(5, 25), day(5, 25), day(5, 25)] });
+  assert.deepEqual(run(30, [cheap, normal]).off.map((x) => x.adset_id), [normal.adset_id]);
+  assert.deepEqual(run(20, [cheap, normal], { totalSpend: 1001 }).off.map((x) => x.adset_id), [normal.adset_id]);
+});
+
+test('an ad kept today does not come back for the same reason, but does for a new one', () => {
+  const one = ad(0.7, 1, 0);
+  assert.equal(run(1, [one], { kept: { [one.adset_id]: 'no_listen' } }).off.length, 0);
+  assert.equal(run(1, [{ ...one, spend: 1.2 }], { kept: { [one.adset_id]: 'no_listen' } }).off.length, 1);
+});
+
+test('names are escaped in the box', () => {
+  const p = run(1, [{ ...ad(1.2, 1, 1), label: '<img src=x onerror=1>' }]);
+  const box = html(p, { editing: true, picked: new Set(), showStay: true, busy: false, message: '<b>' });
+  assert.ok(!box.includes('<img src=x'));
+  assert.ok(box.includes('Keep all ads on'));
+});
