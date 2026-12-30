@@ -2,7 +2,7 @@
    kampanie Meta z trzech kont (widok v_song_payback); wersje utworu (Radio Edit, Extended) razem.
    Zarobek ze streamow Spotify (S4A, cały katalog) dzien po dniu kontra wydatek na reklamy Meta,
    i czy kazde wydanie sie zwrocilo. Stawka Spotify liczona z wgranego results.csv (Spotify z DistroKid
-   podzielone przez streamy S4A z tych samych miesiecy, okolo 3,7 USD za 1000), bez pliku 3,26.
+   podzielone przez streamy S4A, te same utwory, ostatni zaksiegowany miesiac; pazdziernik 2026: 3,09 USD za 1000), bez pliku 3,26.
    YouTube: filmy z wyswietlen x stawka Content ID, YouTube Music i reszta sklepow jako dzienna srednia. Dane: widoki v_streams_daily, v_spend_daily, v_song_payback
    przez /api/sb (stats-api.js). Pieniadze przychodza z DistroKid okolo 57 dni po miesiacu. */
 (function () {
@@ -26,8 +26,7 @@
   const FORECAST_DAYS = 30;       // prognoza do przodu na wykresie zarobku dziennego
   const HISTORY_DAYS = 30;        // dni wstecz na tym wykresie
   const RATE_MONTHS = 3;          // ile ostatnich miesiecy YouTube do liczenia stawki
-  // Spotify: tylko ostatni zaksiegowany miesiac. Stawka spada od lipca 2026 co miesiac, srednia z 3 miesiecy
-  // zawyzyla pazdziernik o 15%, ostatni miesiac o 11% (sprawdzone na lipcu do pazdziernika, 2026-12-30).
+  // Spotify: tylko ostatni zaksiegowany miesiac, bo zmiana stawki (mocniejszy dolar) zostaje na kolejne miesiace.
   const SPOTIFY_RATE_MONTHS = 1;
   const OTHER_MONTHS = 2;         // ile ostatnich miesiecy YouTube Music i reszty do sredniej dziennej
   const MIN_YT_VIEWS = 500;       // ponizej tylu wyswietlen filmu stawka Content ID jest przypadkowa
@@ -181,17 +180,22 @@
   // i reszty sklepow, oraz miesiace Spotify czekajace na zaksiegowanie (spodziewane wyplaty).
   function buildModel(dkSong) {
     const m = { rate: RATE_PER_1000, rateFrom: null, otherDaily: 0, otherFrom: null, pending: [] };
-    const s4aMonth = {}, s4aDays = {};
+    const s4aMonth = {}, s4aDays = {}, s4aSongs = new Set();
     state.streams.forEach((r) => {
       const k = r.day.slice(0, 7);
       s4aMonth[k] = (s4aMonth[k] || 0) + r.streams;
+      s4aSongs.add(k + ' ' + r.slug);
       (s4aDays[k] = s4aDays[k] || new Set()).add(r.day);
     });
-    const spot = {}, other = {}, yt = {};
+    // spotRated: tylko utwory ze streamami w S4A. Usuniety ze Spotify utwor (Let's Go Crazy, pazdziernik 2026) dalej
+    // ma wplywy, a streamow juz nie, wiec zawyzal stawke o 5 do 20% i prognoze razem z nia.
+    const spot = {}, spotRated = {}, other = {}, yt = {};
     dkSong.forEach((r) => {
       const e = Number(r.earnings || 0), k = r.sale_month;
-      if (r.store_group === 'Spotify') spot[k] = (spot[k] || 0) + e;
-      else if (r.store_group === 'YouTube') yt[k] = (yt[k] || 0) + e;
+      if (r.store_group === 'Spotify') {
+        spot[k] = (spot[k] || 0) + e;
+        if (s4aSongs.has(k + ' ' + r.slug)) spotRated[k] = (spotRated[k] || 0) + e;
+      } else if (r.store_group === 'YouTube') yt[k] = (yt[k] || 0) + e;
       else other[k] = (other[k] || 0) + e;
     });
     Object.assign(m, ytModel(state.dkYt.length ? state.dkYt
@@ -200,8 +204,8 @@
     const spotMonths = window.MMEarnings.postedMonths(spot);
     const rateMonths = spotMonths.filter((k) => full(k) && s4aMonth[k] > 0).slice(-SPOTIFY_RATE_MONTHS);
     if (rateMonths.length) {
-      const e = rateMonths.reduce((s, k) => s + spot[k], 0), st = rateMonths.reduce((s, k) => s + s4aMonth[k], 0);
-      if (st > 0) { m.rate = e / st * 1000; m.rateFrom = rateMonths; }
+      const e = rateMonths.reduce((s, k) => s + (spotRated[k] || 0), 0), st = rateMonths.reduce((s, k) => s + s4aMonth[k], 0);
+      if (st > 0 && e > 0) { m.rate = e / st * 1000; m.rateFrom = rateMonths; }
     }
     const otherMonths = Object.keys(other).sort().slice(-OTHER_MONTHS);
     if (otherMonths.length) {
