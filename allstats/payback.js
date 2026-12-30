@@ -25,7 +25,10 @@
   const earn = (streams) => streams * state.model.rate / 1000;
   const FORECAST_DAYS = 30;       // prognoza do przodu na wykresie zarobku dziennego
   const HISTORY_DAYS = 30;        // dni wstecz na tym wykresie
-  const RATE_MONTHS = 3;          // ile ostatnich miesiecy Spotify do liczenia stawki
+  const RATE_MONTHS = 3;          // ile ostatnich miesiecy YouTube do liczenia stawki
+  // Spotify: tylko ostatni zaksiegowany miesiac. Stawka spada od lipca 2026 co miesiac, srednia z 3 miesiecy
+  // zawyzyla pazdziernik o 15%, ostatni miesiac o 11% (sprawdzone na lipcu do pazdziernika, 2026-12-30).
+  const SPOTIFY_RATE_MONTHS = 1;
   const OTHER_MONTHS = 2;         // ile ostatnich miesiecy YouTube Music i reszty do sredniej dziennej
   const MIN_YT_VIEWS = 500;       // ponizej tylu wyswietlen filmu stawka Content ID jest przypadkowa
   const PAID_MONTHS = 3;          // ile ostatnich miesiecy z wplywem na konto pokazac obok spodziewanych
@@ -195,7 +198,7 @@
       : dkSong.filter((r) => r.store_group === 'YouTube').map((r) => ({ ...r, kind: 'music' }))));
     const full = (k) => s4aDays[k] && s4aDays[k].size >= daysIn(k) - 1;
     const spotMonths = window.MMEarnings.postedMonths(spot);
-    const rateMonths = spotMonths.filter((k) => full(k) && s4aMonth[k] > 0).slice(-RATE_MONTHS);
+    const rateMonths = spotMonths.filter((k) => full(k) && s4aMonth[k] > 0).slice(-SPOTIFY_RATE_MONTHS);
     if (rateMonths.length) {
       const e = rateMonths.reduce((s, k) => s + spot[k], 0), st = rateMonths.reduce((s, k) => s + s4aMonth[k], 0);
       if (st > 0) { m.rate = e / st * 1000; m.rateFrom = rateMonths; }
