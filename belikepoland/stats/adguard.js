@@ -1,4 +1,4 @@
-/* Panel "Ad sets in Meta": automat dnia 1 (funkcja Supabase ad-guard, Marek 2026-12-04).
+/* Panel "Ad sets in Meta" i Autopilot (funkcja Supabase ad-guard, Marek 2026-12-04, do 2026-12-31 "Guard").
    Jedna tabela: dane z Mety (budzet, wydatek, status reklamy), klikniecia przycisku z automatu
    i odsluchy 30 s+ z naszego pomiaru (stats.js, window.MM_ADSET_GROUPS), w jednym wierszu na ad set.
    Przelacznik wlacza i wylacza REKLAME (ad creative), budzet zmienia sie na ad secie.
@@ -10,7 +10,8 @@
    samego okresu, takze odsluchy i wejscia (sesja nalezy do dnia klikniecia, bez klikniecia do dnia wejscia).
    Wydatek reklamy na dzien z ad_spend_daily (funkcja ad-daily-sync, co godzine), kalendarz z meta_spend_daily.
    Kalendarz: jeden dzien albo zakres dat ("2026-12-28..2027-01-03"), dzisiejszy dzien zawsze na zywo.
-   Propozycje wylaczenia nad tabela: reguly i wyglad w proposals.js, decyzja Marka w ad_proposals.
+   Propozycje nad tabela: reguly w ad-rules.js, wyglad w proposals.js, przelacznik Autopilota w autopilot.js.
+   Kazda decyzja (panel, zwykly przelacznik, zmiana budzetu, Autopilot) zapisuje sie w ad_proposals z rankingiem.
    Sortowanie po kilku kolumnach: suma miejsc reklamy w kazdej wybranej kolumnie, bo koszty prawie nigdy
    sie nie powtarzaja i zwykle "najpierw jedna, potem druga" nic by nie dalo.
    Wymaga stats-api.js, RELEASE_SLUG i (dla odsluchow) stats.js. */
@@ -22,14 +23,15 @@
   const GUARD_LABEL = {
     czeka: 'Waiting',
     zostaje: 'Keeps (has click)',
-    wylaczony_auto: 'Paused by guard',
+    wylaczony_auto: 'Paused by Autopilot',
     wylaczony_recznie: 'Paused manually',
     wlaczony_recznie: 'Turned on manually',
   };
   // Dzien z kalendarza: co sie stalo z reklama tego dnia (ad_guard_log), [opis, kolor jak guard]
   const DAY_ACTION = {
     stays: ['Keeps (has click)', 'zostaje'],
-    auto_pause: ['Paused by guard', 'wylaczony_auto'],
+    auto_pause: ['Paused by Autopilot', 'wylaczony_auto'],
+    auto_budget: ['Budget raised by Autopilot', 'zostaje'],
     manual_pause: ['Paused manually', 'wylaczony_recznie'],
     manual_activate: ['Turned on manually', 'wlaczony_recznie'],
     budget: ['Budget changed', 'czeka'],
@@ -43,6 +45,7 @@
   const RECENT_DAYS = 3;                     // tyle pelnych dni patrza wstecz propozycje
   const BULK_POLL_TRIES = 30;                // wylaczenie kilkudziesieciu reklam trwa do 2 minut
   const STALE_MS = 30 * 60 * 1000;           // starsze dane z Mety: bez propozycji
+  const MANUAL_ACTIONS = ['manual_pause', 'manual_activate', 'budget'];   // zmiany Marka w ad_guard_log
   const SLUG = typeof RELEASE_SLUG !== 'undefined' ? RELEASE_SLUG : '';
   const COLLAPSE_KEY = 'mm_ag_collapsed_' + SLUG;
   const HIDE_OFF_KEY = 'mm_ag_hideoff_' + SLUG;
@@ -52,8 +55,8 @@
     multi: false, multiKeys: [], userSorted: false,
     hideOff: localStorage.getItem(HIDE_OFF_KEY) === '1',
     calOpen: false, calMonth: null, calDays: {}, dayData: {}, calRange: false, rangeStart: null,
-    recent: null, keptToday: {}, decidedToday: false, decisionsDay: null, shownPlan: null, ranks: {}, europe: () => null, budgetPlan: null,
-    prop: { editing: false, picked: new Set(), showStay: false, busy: false, message: '' },
+    recent: null, keptToday: {}, decidedToday: false, autoDone: null, decisionsDay: null, decisionsKey: '', shownPlan: null, shownKey: '', ranks: {}, europe: () => null, budgetPlan: null,
+    prop: { editing: false, picked: new Set(), raise: false, showStay: false, busy: false, message: '', auto: '' },
     collapsed: localStorage.getItem(COLLAPSE_KEY) === '1',
   };
 
@@ -84,6 +87,7 @@
   const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: TZ });
   const dayOf = (iso) => dayFormat.format(new Date(iso));
   const todayKey = () => dayFormat.format(new Date());
+  const hourNow = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
   const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
   const isDates = (period) => period !== 'today' && period !== 'total';
   // "2026-12-28" albo "2026-12-28..2027-01-03" z kalendarza
@@ -240,16 +244,20 @@
       <span><b>Campaign ${on ? 'ON' : 'OFF'}</b>${state.campBusy ? ' · saving…' : ''} · ${meta} · ${lb.ads} ads on, up to ${usd(lb.budget)} a day${cmdErr}</span></div>`;
   }
 
-  function guardBarHtml() {
+  // Dzien kampanii: 1 = dzien startu, 0 i mniej = przed startem.
+  function campaignDay() {
+    return state.campaign ? Math.round((Date.parse(todayKey()) - Date.parse(String(state.campaign.day1).slice(0, 10))) / DAY_MS) + 1 : 0;
+  }
+
+  function autopilotBarHtml() {
+    if (!state.campaign) return '';
     const updated = state.rows.reduce((m, r) => (r.updated_at > m ? r.updated_at : m), '');
-    const stale = !updated || Date.now() - Date.parse(updated) > 15 * 60 * 1000;
     const err = state.lastError;
-    const status = !state.ruleEnabled ? 'OFF: nothing gets paused automatically'
-      : !updated ? 'ON, waiting for the first data from Meta'
-      : stale ? 'ON, but no update for over 15 minutes' : 'ON';
-    return `<div class="ag-guardbar${state.ruleEnabled ? '' : ' ag-off'}${stale ? ' ag-stale' : ''}">
-      <label class="ag-switch" title="Turn the automatic pausing on or off"><input type="checkbox" id="agRuleSwitch" ${state.ruleEnabled ? 'checked' : ''}><span></span></label>
-      <span><b>Guard ${esc(status)}</b> · last run ${esc(hhmm(updated) || '—')}${err ? ` · last error ${esc(hhmm(err.created_at))}: ${esc(err.reason)}` : ''}</span></div>`;
+    return window.MM_AUTOPILOT.barHtml({
+      on: state.ruleEnabled, day: campaignDay(), threshold: state.campaign.threshold_usd, lastRun: hhmm(updated),
+      stale: !updated || Date.now() - Date.parse(updated) > 15 * 60 * 1000, done: state.autoDone, decided: state.decidedToday,
+      error: err ? `${hhmm(err.created_at)}: ${err.reason}` : '',
+    });
   }
 
   function summaryHtml() {
@@ -263,11 +271,11 @@
         + (hasToday(state.period) ? state.rows.reduce((s, r) => s + Number(r.spend_today), 0) : 0);
     }
     const c = state.campaign;
-    const day1 = c ? `Day 1 rule: ${esc(c.day1)} from ${esc(String(c.start_time).slice(0, 5))}, an ad is paused at ${usd(c.threshold_usd)} with no button click.` : '';
+    const day1 = c ? `Autopilot on day 1: ${esc(c.day1)} from ${esc(String(c.start_time).slice(0, 5))}, an ad is paused at ${usd(c.threshold_usd)} with no button click.` : '';
     return `<div class="ag-summary">
       <span class="ag-chip">Ads on <b>${on}</b>/${state.rows.length}</span>
       <span class="ag-chip ag-keep">Keeps <b>${count('zostaje')}</b></span>
-      <span class="ag-chip ag-auto">Paused by guard <b>${count('wylaczony_auto')}</b></span>
+      <span class="ag-chip ag-auto">Paused by Autopilot <b>${count('wylaczony_auto')}</b></span>
       <span class="ag-chip">Waiting <b>${count('czeka')}</b></span>
       <span class="ag-chip">Spend <b>${usd(spend)}</b></span>
       <span class="ag-chip">Button clicks <b>${clicks}</b></span>
@@ -276,7 +284,7 @@
       <span class="ag-chip">Cost per listen <b>${listens && spend ? usd(spend / listens) : '—'}</b></span>
       <span class="ag-chip">From Europe <b>${percent(state.europe())}</b></span>
     </div>
-    <p class="panel-foot">${day1} All numbers follow the chosen period (Today, Since start or dates from the calendar); a visit counts on the day of its click. Meta spend lags 5 to 15 minutes. Rank compares the ads shown in the table that spent anything in that period. Europe is the share of people from Europe among those who clicked the button. Click a header to sort, a budget to change it, an ad to see its trend.</p>`;
+    <p class="panel-foot">${day1} All numbers follow the chosen period (Today, Since start or dates from the calendar); a visit counts on the day of its click. Meta spend lags 5 to 15 minutes. Rank compares the ads shown in the table that spent anything in that period: listens and clicks for the same money. Europe is the share of people from Europe among those who clicked the button. Click a header to sort, a budget to change it, an ad to see its trend.</p>`;
   }
 
   // Pasek nad tabela: chowanie wylaczonych i sortowanie po kilku kolumnach.
@@ -302,7 +310,7 @@
     return `<th class="ag-sort${extra}" data-sort="${key}">${label}${arrow}</th>`;
   }
 
-  // Kolumna Guard: teraz albo (daty z kalendarza) ostatnia zmiana z tych dni, reszta zmian w podpowiedzi.
+  // Kolumna Autopilot: teraz albo (daty z kalendarza) ostatnia zmiana z tych dni, reszta zmian w podpowiedzi.
   function guardInfo(r) {
     if (!isDates(state.period)) {
       return { guard: r.guard, label: GUARD_LABEL[r.guard] || r.guard, when: r.guard_at && r.guard !== 'czeka' ? hhmm(r.guard_at) : '', title: '' };
@@ -468,13 +476,17 @@
     const saved = state.budgetPlan || {}, base = window.MM_BUDGET.DEFAULTS;
     return { total: Number(saved.total_usd || base.total), days: Number(saved.days || base.days) };
   }
-  function budgetHtml() {
-    if (!window.MM_BUDGET || !state.campaign) return '';
+  function budgetState() {
+    if (!window.MM_BUDGET || !state.campaign) return null;
     const running = state.campaign.meta_status === 'ACTIVE' ? state.rows.filter((r) => adOn(r) && r.status === 'ACTIVE') : [];
-    return window.MM_BUDGET.html(window.MM_BUDGET.plan(Object.assign(budgetPlan(), {
+    return window.MM_BUDGET.plan(Object.assign(budgetPlan(), {
       day1: String(state.campaign.day1).slice(0, 10), today: todayKey(), spent: state.rows.reduce((s, r) => s + Number(r.spend_total), 0),
       ads: running.map((r) => ({ budget: Number(r.daily_budget || 0), spentToday: Number(r.spend_today) })),
-    })));
+    }));
+  }
+  function budgetHtml() {
+    const now = budgetState();
+    return now ? window.MM_BUDGET.html(now) : '';
   }
   async function changePlan(field) {
     const now = budgetPlan(), isDays = field === 'days';
@@ -495,7 +507,7 @@
     const updated = Math.max(...live.map((r) => Date.parse(r.updated_at) || 0));
     if (Date.now() - updated > STALE_MS) return null;
     const today = todayKey(), first = String(c.day1).slice(0, 10);
-    const day = Math.round((Date.parse(today) - Date.parse(first)) / DAY_MS) + 1;
+    const day = campaignDay();
     // bez dzisiejszych decyzji Marka nie ma propozycji, inaczej ta sama moglaby wrocic drugi raz
     if (day < 1 || state.decisionsDay !== today) return null;
     const dates = [];
@@ -514,43 +526,84 @@
     const totalSpend = state.rows.reduce((s, r) => s + Number(r.spend_total), 0);
     // potrzebny tylko w dniu 2: wszystko, co kampania wydala przed dzisiaj
     const day1Spend = totalSpend - state.rows.reduce((s, r) => s + Number(r.spend_today), 0);
-    const budget = budgetPlan();
-    return window.MM_PROPOSALS.plan({ day, ads, totalSpend, day1Spend, kept: state.keptToday, decidedToday: state.decidedToday, planDays: budget.days, planTotal: budget.total });
+    const budget = budgetPlan(), pace = budgetState();
+    return window.MM_PROPOSALS.plan({
+      day, hour: hourNow(), ads, totalSpend, day1Spend, pace: pace ? pace.even : null,
+      kept: state.keptToday, decidedToday: state.decidedToday, planDays: budget.days, planTotal: budget.total,
+    });
   }
 
   // Marek zatwierdza dokladnie to, co widzi: w trakcie edycji i zapisu plan sie nie zmienia.
   function proposalHtml() {
     const frozen = (state.prop.editing || state.prop.busy) && state.shownPlan;
-    if (!frozen) state.shownPlan = proposalPlan();
+    if (!frozen) { state.shownPlan = proposalPlan(); state.shownKey = state.decisionsKey; }
+    state.prop.auto = window.MM_AUTOPILOT.proposalNote({ on: state.ruleEnabled, day: campaignDay(), hour: hourNow(), plan: state.shownPlan, decided: state.decidedToday });
     return state.shownPlan ? window.MM_PROPOSALS.html(state.shownPlan, state.prop) : '';
   }
 
-  async function decide(ids) {
+  // Reklama w zapisie decyzji: numer w rankingu i liczby z tej chwili, z tego uczy sie bot.
+  const brief = ({ adset_id, label, code, rank, score, budget, spend, clicks, listens, europe }) => ({ adset_id, label, code, rank, score, budget, spend, clicks, listens, europe });
+  // Zapis decyzji to nauka na pozniej: gdy sie nie uda, zmiana w Mecie i tak idzie. true = zapisane.
+  function saveDecision(plan, fields) {
+    const record = Object.assign({
+      release_slug: SLUG, campaign_id: state.campaign.campaign_id, campaign_day: campaignDay(),
+      proposed: plan ? plan.off.map(brief) : [], ranking: plan ? plan.off.concat(plan.stay).map(brief) : [],
+    }, fields);
+    return api('ad_proposals', { method: 'POST', body: JSON.stringify(record) }).then(() => true, () => false);
+  }
+
+  // Dzisiejsze decyzje: zapisy w ad_proposals i zmiany Marka z dziennika. key zmienia sie z kazda nowa.
+  async function loadDecisions() {
+    const id = encodeURIComponent(state.campaign.campaign_id), from = new Date(Date.now() - 2 * DAY_MS).toISOString();
+    const [saved, manual] = await Promise.all([
+      api(`ad_proposals?campaign_id=eq.${id}&created_at=gte.${from}&select=id,kept,created_at,source,turned_off,budgets,result&order=id.asc`),
+      apiPages(`ad_guard_log?created_at=gte.${from}&action=in.(${MANUAL_ACTIONS.join(',')})&select=id,adset_id,created_at&order=id.asc`),
+    ]);
+    const isToday = (x) => dayOf(x.created_at) === todayKey(), ids = new Set(state.rows.map((r) => r.adset_id));
+    const today = saved.filter(isToday), changes = manual.filter((x) => isToday(x) && ids.has(x.adset_id));
+    return { today, changes, key: [todayKey(), today.length, changes.length].join(' ') };
+  }
+
+  function decisionQuestion(plan, chosen, raise) {
+    const before = plan.budgetBefore, after = before - chosen.reduce((s, ad) => s + ad.budget, 0) + (raise ? raise.to - raise.from : 0);
+    const off = chosen.length ? `Turn OFF ${chosen.length} ${chosen.length === 1 ? 'ad' : 'ads'}:\n${chosen.map((ad) => ad.label).join('\n')}\n\n` : '';
+    const up = raise ? `Raise the budget of ${raise.label} from ${usd(raise.from)} to ${usd(raise.to)} a day.\n\n` : '';
+    return `${off}${up}Daily budget: ${usd(before)} to ${usd(after)}. OK?`;
+  }
+
+  async function decide(ids, withRaise) {
     const plan = state.shownPlan;
     if (!plan || state.prop.busy) return;
     const chosen = plan.off.concat(plan.stay).filter((ad) => ids.has(ad.adset_id));
     const kept = Object.fromEntries(plan.off.filter((ad) => !ids.has(ad.adset_id)).map((ad) => [ad.adset_id, ad.code]));
-    if (chosen.length && !window.confirm(`Turn OFF ${chosen.length} ${chosen.length === 1 ? 'ad' : 'ads'}?\n\n${chosen.map((ad) => ad.label).join('\n')}`)) return;
+    const raise = withRaise && plan.raise && !ids.has(plan.raise.adset_id) ? plan.raise : null;
+    if ((chosen.length || raise) && !window.confirm(decisionQuestion(plan, chosen, raise))) return;
+    // lista mogla sie zestarzec w trakcie edycji albo pytania: Autopilot lub inne okno juz cos zmienilo
+    const shownKey = state.shownKey, fresh = await loadDecisions().catch(() => null);
+    if (!fresh || fresh.key !== shownKey) {
+      Object.assign(state.prop, { editing: false, message: fresh ? 'Nothing was changed: something else was decided in the meantime. Check the new list.' : 'Nothing was changed: could not check today\'s decisions. Try again.' });
+      await load();
+      return;
+    }
+    const touched = chosen.map((ad) => ad.adset_id).concat(raise ? raise.adset_id : []);
     Object.assign(state.prop, { editing: false, busy: true, message: '' });
-    chosen.forEach((ad) => { state.pending[ad.adset_id] = true; });
+    touched.forEach((id) => { state.pending[id] = true; });
     render();
     let message = '';
     try {
       if (chosen.length) await api('ad_guard_commands', { method: 'POST', body: JSON.stringify(chosen.map((ad) => ({ adset_id: ad.adset_id, want_status: 'PAUSED' }))) });
-      const brief = ({ adset_id, label, code, rank, score, spend, clicks, listens, europe }) => ({ adset_id, label, code, rank, score, spend, clicks, listens, europe });
-      const record = {
-        release_slug: SLUG, campaign_id: state.campaign.campaign_id, campaign_day: plan.day, proposed: plan.off.map(brief),
-        turned_off: chosen.map((ad) => ad.adset_id), kept, changed: chosen.length !== plan.off.length || Object.keys(kept).length > 0,
-      };
-      // zapis decyzji to nauka na pozniej: gdy sie nie uda, reklamy i tak sa wylaczane
-      const saved = await api('ad_proposals', { method: 'POST', body: JSON.stringify(record) }).then(() => true, () => false);
+      const saved = await saveDecision(plan, {
+        turned_off: chosen.map((ad) => ad.adset_id), kept, budgets: raise ? [{ adset_id: raise.adset_id, from: raise.from, to: raise.to }] : [],
+        changed: chosen.length !== plan.off.length || Object.keys(kept).length > 0 || !!plan.raise !== !!raise,
+      });
       if (saved) { Object.assign(state.keptToday, kept); state.decidedToday = true; }
-      message = chosen.length ? await waitUntilOff(chosen)
-        : saved ? 'Saved: these ads stay on today.' : 'Could not save your choice. Nothing was turned off, try again.';
+      const result = chosen.length ? await waitUntilOff(chosen) : { left: 0, text: '' };
+      message = result.text + (raise ? await raiseBudget(raise, result.left) : '');
+      if (!message) message = saved ? 'Saved: nothing changes today.' : 'Could not save your choice. Nothing was changed, try again.';
     } catch (err) {
-      message = 'Could not turn the ads off. Check the table and try again.';
+      message = 'Could not finish the changes. Check the table and try again.';
     }
-    chosen.forEach((ad) => { delete state.pending[ad.adset_id]; });
+    touched.forEach((id) => { delete state.pending[id]; });
     Object.assign(state.prop, { busy: false, message });
     await load();
   }
@@ -565,16 +618,31 @@
       left = chosen.filter((ad) => !paused.has(ad.adset_id));
     }
     const done = chosen.length - left.length;
-    return left.length ? `${done} of ${chosen.length} ads are off. Still on: ${left.map((ad) => ad.label).join(', ')}. If they are still on in 5 minutes, use their switches.`
-      : `Done: ${done} ${done === 1 ? 'ad' : 'ads'} turned off.`;
+    return { left: left.length, text: left.length ? `${done} of ${chosen.length} ads are off. Still on: ${left.map((ad) => ad.label).join(', ')}. If they are still on in 5 minutes, use their switches.`
+      : `Done: ${done} ${done === 1 ? 'ad' : 'ads'} turned off.` };
+  }
+
+  // Budzet idzie w gore dopiero, gdy wylaczane reklamy sa juz wylaczone, zeby dzienna kwota nie urosla.
+  async function raiseBudget(raise, stillOn) {
+    const cents = Math.round(raise.to * 100), path = `ad_guard_adsets?adset_id=eq.${encodeURIComponent(raise.adset_id)}&select=daily_budget`;
+    if (stillOn) return ` The budget of ${raise.label} was not raised.`;
+    const now = (await api(path) || [])[0];
+    if (!now || Math.round(Number(now.daily_budget) * 100) !== Math.round(raise.from * 100)) return ` The budget of ${raise.label} was not raised, because it changed in the meantime.`;
+    await api('ad_guard_commands', { method: 'POST', body: JSON.stringify([{ adset_id: raise.adset_id, daily_budget_cents: cents }]) });
+    for (let i = 0; i < POLL_TRIES; i++) {
+      await new Promise((r) => setTimeout(r, POLL_MS));
+      const fresh = (await api(path).catch(() => []) || [])[0];
+      if (fresh && Math.round(Number(fresh.daily_budget) * 100) === cents) return ` ${raise.label} now has ${usd(raise.to)} a day.`;
+    }
+    return ` No answer yet about the budget of ${raise.label}, check the table in 5 minutes.`;
   }
 
   // Klikniecia w rubryce z propozycjami; true, gdy klikniecie bylo tutaj.
   function proposalClick(target) {
     const hit = (id) => target.closest('#' + id);
-    if (hit('agpApprove')) decide(new Set(state.shownPlan.off.map((ad) => ad.adset_id)));
-    else if (hit('agpSave')) decide(new Set(state.prop.picked));
-    else if (hit('agpEdit')) Object.assign(state.prop, { editing: true, message: '', picked: new Set(state.shownPlan.off.map((ad) => ad.adset_id)) });
+    if (hit('agpApprove')) decide(new Set(state.shownPlan.off.map((ad) => ad.adset_id)), true);
+    else if (hit('agpSave')) decide(new Set(state.prop.picked), state.prop.raise);
+    else if (hit('agpEdit')) Object.assign(state.prop, { editing: true, message: '', raise: !!state.shownPlan.raise, picked: new Set(state.shownPlan.off.map((ad) => ad.adset_id)) });
     else if (hit('agpCancel')) state.prop.editing = false;
     else if (hit('agpStay')) state.prop.showStay = !state.prop.showStay;
     else return false;
@@ -583,9 +651,10 @@
   }
 
   function proposalPick(input) {
-    if (input.checked) state.prop.picked.add(input.dataset.propose); else state.prop.picked.delete(input.dataset.propose);
+    if (input.id === 'agpRaise') state.prop.raise = input.checked;
+    else if (input.checked) state.prop.picked.add(input.dataset.propose); else state.prop.picked.delete(input.dataset.propose);
     const save = document.getElementById('agpSave');
-    if (save) save.textContent = window.MM_PROPOSALS.saveLabel(state.prop.picked.size);
+    if (save) save.textContent = window.MM_PROPOSALS.saveLabel(state.prop.picked.size, state.prop.raise);
   }
 
   function rowHtml(r) {
@@ -615,14 +684,14 @@
     const toggle = document.getElementById('agCollapse');
     if (toggle) toggle.textContent = state.collapsed ? 'Show ads ▾' : 'Hide ads ▴';
     renderPeriod();
-    if (!state.rows.length) { el.innerHTML = campaignBarHtml() + guardBarHtml() + '<p class="empty-state">No Meta data yet. The guard fills this table every 5 minutes.</p>'; return; }
+    if (!state.rows.length) { el.innerHTML = campaignBarHtml() + autopilotBarHtml() + '<p class="empty-state">No Meta data yet. This table updates every 5 minutes.</p>'; return; }
     state.europe = periodEurope();
-    const top = campaignBarHtml() + budgetHtml() + guardBarHtml() + proposalHtml();
+    const top = campaignBarHtml() + budgetHtml() + autopilotBarHtml() + proposalHtml();
     const dates = isDates(state.period);
     if (dates && !state.dayData[state.period]) { el.innerHTML = top + `<p class="empty-state">Loading ${esc(periodLabel(state.period))}…</p>`; return; }
     const unsaved = missingDays();
     const missing = unsaved.length ? `<p class="empty-state">Spend per ad is not saved yet for ${esc(unsaved.map(dayLabel).join(', '))}. It updates every 30 minutes.</p>` : '';
-    const changes = !dates ? 'Guard' : state.period.includes('..') ? 'Changes in these days' : 'Changes that day';
+    const changes = !dates ? 'Autopilot' : state.period.includes('..') ? 'Changes in these days' : 'Changes that day';
     state.ranks = periodRanks();
     const rows = sortedRows();
     const body = rows.length ? rows.map(rowHtml).join('') : '<tr><td colspan="15" class="empty-state">All ads are turned off. Click "Show turned off ads" to see them.</td></tr>';
@@ -652,14 +721,13 @@
       if (state.campaign) {
         const id = encodeURIComponent(state.campaign.campaign_id);
         const recentFrom = isoDay(Date.parse(todayKey()) - RECENT_DAYS * DAY_MS);
-        const decidedFrom = new Date(Date.now() - 2 * DAY_MS).toISOString();
         const [sw, errs, cmds, spendDays, recent, decisions, plans] = await Promise.all([
           api(`ad_guard_switch?campaign_id=eq.${id}&select=rule_enabled`),
           api('ad_guard_log?action=eq.error&select=reason,created_at&order=id.desc&limit=1'),
           api(`ad_guard_campaign_commands?campaign_id=eq.${id}&select=want_status,created_at,done_at,result&order=id.desc&limit=1`).catch(() => []),
           api(`meta_spend_daily?campaign_id=eq.${id}&select=day,spend_usd&order=day.asc`).catch(() => null),
           apiPages(`ad_spend_daily?campaign_id=eq.${id}&day=gte.${recentFrom}&select=adset_id,day,spend&order=day.asc,adset_id.asc`).catch(() => null),
-          api(`ad_proposals?campaign_id=eq.${id}&created_at=gte.${decidedFrom}&select=kept,created_at&order=id.asc`).catch(() => null),
+          loadDecisions().catch(() => null),
           api(`ad_budget_plan?campaign_id=eq.${id}&select=total_usd,days`).catch(() => null),
         ]);
         if (plans) state.budgetPlan = plans[0] || null;
@@ -668,14 +736,17 @@
           recent.forEach((x) => { (state.recent[x.day] = state.recent[x.day] || {})[x.adset_id] = Number(x.spend); });
         }
         if (decisions) {
-          const today = decisions.filter((x) => dayOf(x.created_at) === todayKey());
+          const { today, changes, key } = decisions;
+          state.decisionsKey = key;
           state.keptToday = Object.assign({}, ...today.map((x) => x.kept));
-          state.decidedToday = today.length > 0;
+          state.autoDone = today.filter((x) => x.source === 'autopilot').pop() || null;
+          // zmiana zwyklym przelacznikiem albo budzetu to tez decyzja na dzis
+          state.decidedToday = today.length > 0 || changes.length > 0;
           state.decisionsDay = todayKey();
         }
         if (spendDays) state.calDays = Object.fromEntries(spendDays.filter((x) => Number(x.spend_usd) > 0).map((x) => [x.day, Number(x.spend_usd)]));
         state.campCmd = (cmds || [])[0] || null;
-        state.ruleEnabled = !(sw && sw[0] && sw[0].rule_enabled === false);
+        state.ruleEnabled = !(sw && sw[0] && sw[0].rule_enabled === false);   // bez wiersza wlaczony, tak samo na serwerze
         const e = (errs || [])[0];
         state.lastError = e && Date.now() - Date.parse(e.created_at) < 24 * 3600 * 1000 ? e : null;
       }
@@ -688,14 +759,19 @@
     }
   }
 
-  async function sendCommand(row, body, done) {
+  // record: co zapisac jako decyzje Marka, razem z rankingiem sprzed zmiany
+  async function sendCommand(row, body, done, record) {
+    const plan = state.shownPlan;
     state.pending[row.adset_id] = true; render();
     try {
       await api('ad_guard_commands', { method: 'POST', body: JSON.stringify(Object.assign({ adset_id: row.adset_id }, body)) });
       for (let i = 0; i < POLL_TRIES; i++) {
         await new Promise((r) => setTimeout(r, POLL_MS));
         const fresh = await api(`ad_guard_adsets?adset_id=eq.${encodeURIComponent(row.adset_id)}&select=*`);
-        if (fresh && fresh[0] && done(fresh[0])) break;
+        if (fresh && fresh[0] && done(fresh[0])) {
+          await saveDecision(plan, Object.assign({ source: 'manual', changed: true }, record));
+          break;
+        }
       }
     } catch (err) {
       window.alert('Could not change it. Try again in a moment.');
@@ -708,7 +784,7 @@
     const row = state.rows.find((r) => r.adset_id === input.dataset.adset);
     const want = input.checked ? 'ACTIVE' : 'PAUSED';
     if (!row || !window.confirm(`${want === 'ACTIVE' ? 'Turn ON' : 'PAUSE'} the ad in "${shortName(row.name)}"?`)) { input.checked = !input.checked; return; }
-    sendCommand(row, { want_status: want }, (f) => f.ad_status === want);
+    sendCommand(row, { want_status: want }, (f) => f.ad_status === want, { [want === 'PAUSED' ? 'turned_off' : 'turned_on']: [row.adset_id] });
   }
 
   function changeBudget(btn) {
@@ -720,7 +796,8 @@
     const value = Number(String(typed).replace(',', '.'));
     if (!(value >= MIN_BUDGET && value <= MAX_BUDGET)) { window.alert(`Budget must be between ${MIN_BUDGET} and ${MAX_BUDGET} USD.`); return; }
     const cents = Math.round(value * 100);
-    sendCommand(row, { daily_budget_cents: cents }, (f) => Math.round(Number(f.daily_budget) * 100) === cents);
+    sendCommand(row, { daily_budget_cents: cents }, (f) => Math.round(Number(f.daily_budget) * 100) === cents,
+      { budgets: [{ adset_id: row.adset_id, from: row.daily_budget == null ? null : Number(row.daily_budget), to: cents / 100 }] });
   }
 
   // Wlaczenie albo wylaczenie calej kampanii w Mecie (Marek klika, funkcja ad-guard wykonuje).
@@ -731,9 +808,10 @@
     const lb = liveBudget();
     const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Warsaw' });
     const early = today < String(c.day1)
-      ? `\n\nDay 1 is ${c.day1}. Before ${c.day1} ${String(c.start_time).slice(0, 5)} the guard does not pause anything.` : '';
+      ? `\n\nDay 1 is ${c.day1}. Before ${c.day1} ${String(c.start_time).slice(0, 5)} Autopilot does not pause anything.` : '';
+    const auto = state.ruleEnabled ? `\n\nAutopilot is ON and decides by itself. ${window.MM_AUTOPILOT.RULE_TEXT} To decide yourself, turn it off.` : '\n\nAutopilot is OFF: nothing is paused by itself, also on day 1.';
     const msg = want === 'ACTIVE'
-      ? `Turn ON the whole campaign?\n\n${lb.ads} ads are on, daily budget up to ${usd(lb.budget)}. They start spending as soon as Meta approves them.${early}`
+      ? `Turn ON the whole campaign?\n\n${lb.ads} ads are on, daily budget up to ${usd(lb.budget)}. They start spending as soon as Meta approves them.${early}${auto}`
       : 'PAUSE the whole campaign? All ads stop showing.';
     if (!window.confirm(msg)) { input.checked = !input.checked; return; }
     state.campBusy = true; render();
@@ -748,7 +826,7 @@
           if (!/^ok/.test(last.result || '')) failed = last.result || 'unknown error';
           break;
         }
-        if (i === POLL_TRIES - 1) failed = 'no answer from the guard yet, check again in a minute';
+        if (i === POLL_TRIES - 1) failed = 'no answer yet, check again in a minute';
       }
     } catch (err) {
       failed = 'could not send the command';
@@ -761,10 +839,10 @@
   async function toggleRule(input) {
     if (!state.campaign) { input.checked = !input.checked; return; }
     const on = input.checked;
-    if (!window.confirm(on ? 'Turn the guard ON? It will pause ads at the threshold with no click.' : 'Turn the guard OFF? Nothing will be paused automatically.')) { input.checked = !on; return; }
+    if (!window.confirm(window.MM_AUTOPILOT.confirmText(on, { day: campaignDay(), hour: hourNow() }))) { input.checked = !on; return; }
     try {
       await api('ad_guard_switch', { method: 'POST', body: JSON.stringify({ campaign_id: state.campaign.campaign_id, rule_enabled: on, updated_at: new Date().toISOString() }) });
-    } catch (err) { window.alert('Could not change the guard. Try again.'); }
+    } catch (err) { window.alert('Could not change Autopilot. Try again.'); }
     await load();
   }
 
@@ -829,7 +907,7 @@
     });
     panel.addEventListener('change', (e) => {
       if (e.target.matches('input[data-adset]')) toggleAd(e.target);
-      else if (e.target.matches('input[data-propose]')) proposalPick(e.target);
+      else if (e.target.matches('input[data-propose], #agpRaise')) proposalPick(e.target);
       else if (e.target.id === 'agRuleSwitch') toggleRule(e.target);
       else if (e.target.id === 'agCampSwitch') toggleCampaign(e.target);
     });

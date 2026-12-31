@@ -1,8 +1,9 @@
 // node --test tests/ad-proposals.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+await import('../fadetheworldaway/stats/ad-rules.js');
 await import('../fadetheworldaway/stats/proposals.js');
-const { plan, html, withRanking, WEIGHTS } = globalThis.MM_PROPOSALS;
+const { plan, html, saveLabel, withRanking, WEIGHTS } = globalThis.MM_PROPOSALS;
 
 let id = 0;
 const ad = (spend, clicks, listens, extra = {}) => ({ adset_id: String(++id), label: 'Ad ' + id, nn: '01', budget: 5, spend, clicks, listens, europe: 0.7, today: { spend: 0, clicks: 0, listens: 0 }, days: [], ...extra });
@@ -26,7 +27,7 @@ test('day 2 proposes exactly the ads Marek turned off by hand', () => {
 test('ranking gives number 1 to the ad with the most listens at the lowest cost', () => {
   const ads = DAY_2.map(([s, c, l]) => ad(s, c, l));
   const p = run(2, ads, { day1Spend: 193.57 });
-  assert.deepEqual([p.stay[0].spend, p.stay[0].rank, p.stay[0].places], [9.63, 1, [1, 1, 2, 1]]);
+  assert.deepEqual([p.stay[0].spend, p.stay[0].rank, p.stay[0].places], [9.63, 1, [1, 2]]);
   assert.deepEqual(p.stay.concat(p.off).map((x) => x.rank).sort((a, b) => a - b), ads.map((_, i) => i + 1));
 });
 
@@ -39,13 +40,14 @@ test('listens weigh more than clicks and the weights add up to 100', () => {
 test('a small difference in cost moves the score a little, not a whole place', () => {
   const [a, b, c] = withRanking([[10, 50, 25], [10, 49, 24.9], [10, 25, 12]].map(([spend, clicks, n], i) => ({ adset_id: String(i), spend, clicks, listens: n })));
   assert.equal(a.score, 100);
-  assert.ok(b.score > 98 && c.score < 55);
+  assert.ok(b.score > 98 && c.score < 70);
 });
 
-test('an ad without clicks or listens gets zero, not an error', () => {
+test('an ad without clicks or listens is last, without an error', () => {
   const [none, some] = withRanking([{ adset_id: 'n', spend: 1, clicks: 0, listens: 0 }, { adset_id: 's', spend: 1, clicks: 1, listens: 0 }]);
-  assert.deepEqual([none.score, none.rank, some.rank], [0, 2, 1]);
-  assert.ok(Number.isFinite(some.score));
+  assert.deepEqual([none.rank, some.rank], [2, 1]);
+  assert.ok(Number.isFinite(none.score) && none.score < some.score);
+  assert.deepEqual(withRanking([{ adset_id: 'n', spend: 1, clicks: 0, listens: 0 }]).map((x) => [x.score, x.rank]), [[0, 1]]);
 });
 
 test('ranking follows the numbers of the chosen period', () => {
@@ -85,14 +87,105 @@ const withDays = (days, extra = {}) => {
   return ad(all('spend'), all('clicks'), all('listens'), { days: days.slice(-3), ...extra });
 };
 
-test('day 3 proposes the lowest ads in the ranking, not one from the middle', () => {
+test('day 3 waits until 20:00 when the lowest ads are almost equal, then proposes the lowest (lesson 19)', () => {
   const ads = DAY_3.map(([label, s1, c1, l1, s2, c2, l2]) => withDays([full(s1, c1, l1), full(s2, c2, l2)], { label }));
-  const p = run(3, ads, { day1Spend: 193.57, totalSpend: 262.23 });
+  const morning = run(3, ads, { day1Spend: 193.57, totalSpend: 262.23, hour: 8, pace: 28 });
+  assert.deepEqual([morning.off.length, morning.raise, morning.waiting], [0, null, true]);
+  assert.ok(html(morning, { editing: false, picked: new Set(), showStay: true, busy: false, message: '' }).includes('almost equal, so both get until 20:00'));
+  const p = run(3, ads, { day1Spend: 193.57, totalSpend: 262.23, hour: 20 });
   assert.deepEqual(p.off.map((x) => [x.label, x.rank]), [['S40', 8], ['S58', 7]]);
   assert.equal(p.budgetAfter, 30);
   // klik 0,3005 pokazuje sie jako 0,30, wiec nie jest powyzej granicy
   assert.equal(p.stay.find((x) => x.label === 'S33').reason, 'Higher in the ranking');
   assert.ok(html(p, { editing: false, picked: new Set(), showStay: true, busy: false, message: '' }).includes('2 of 8 ads: click over $0.30 since start. So the 2 lowest ads in the ranking should go.'));
+});
+
+// ---------- rowna kwota, 2 najlepsze, podwyzka (Marek 2026-12-31) ----------
+
+test('a bigger budget alone does not move an ad up', () => {
+  const of = (factor) => withRanking([{ adset_id: 'small', spend: 5, clicks: 25, listens: 12.5 }, { adset_id: 'big', spend: 10, clicks: 50 / factor, listens: 25 / factor }]);
+  const same = of(1);
+  assert.ok(Math.abs(same[0].score - same[1].score) < 1e-9);
+  assert.equal(of(1.05).find((x) => x.rank === 1).adset_id, 'small');
+});
+
+test('one lucky cheap click does not beat an ad with real data', () => {
+  const list = withRanking([{ adset_id: 'lucky', spend: 0.03, clicks: 1, listens: 1 }, { adset_id: 'proven', spend: 25, clicks: 160, listens: 80 }, { adset_id: 'weak', spend: 5, clicks: 15, listens: 6 }]);
+  assert.equal(list.find((x) => x.rank === 1).adset_id, 'proven');
+});
+
+// Fade The World Away: 28, 29, 30 grudnia i 31 grudnia do 15:05, budzety jak po podwyzce Broad 40 Drink
+const FTWA = [['B40', 10, [6.48, 33, 19], [6.28, 37, 17], [6.02, 45, 20], [7.37, 48, 30]], ['B33', 5, [5.31, 20, 14], [5.88, 26, 11], [5.27, 30, 19], [2.74, 21, 7]],
+  ['S14', 5, [5.79, 19, 7], [6.57, 29, 17], [4.89, 14, 11], [1.91, 11, 4]], ['S40', 5, [6.26, 20, 12], [6.11, 20, 10], [4.91, 32, 18], [2.36, 9, 2]],
+  ['S58', 5, [5.7, 16, 9], [6.03, 20, 13], [5.23, 25, 11], [2.39, 11, 7]]];
+const ftwa = () => FTWA.map(([label, budget, ...numbers]) => {
+  const all = numbers.map((x) => full(...x));
+  return withDays(all, { label, budget, days: all.slice(0, 3), today: all[3] });
+});
+const today = { totalSpend: 315, pace: 28, hour: 10 };
+
+test('with enough data one lowest ad a day goes, almost equal ones wait for the evening', () => {
+  const morning = run(4, ftwa(), today);
+  assert.deepEqual([morning.waiting, morning.off.length, morning.raise], [true, 0, null]);
+  const evening = run(4, ftwa(), { ...today, hour: 20 });
+  assert.equal(evening.off.length, 1);
+  assert.equal(evening.off[0].code, 'narrow');
+  assert.deepEqual([evening.raise.label, evening.raise.from, evening.raise.to, evening.raise.high], ['B40', 10, 15, true]);
+  assert.deepEqual([evening.budgetBefore, evening.budgetAfter], [30, 30]);
+});
+
+test('the lowest ad goes in the morning when the difference is clear', () => {
+  const ads = ftwa();
+  const weak = ads.find((x) => x.label === 'S58');
+  weak.days = weak.days.map((d) => ({ ...d, clicks: 15, listens: 5 }));
+  const p = run(4, ads, today);
+  assert.deepEqual([p.off.map((x) => x.label), p.raise.label, p.budgetAfter], [['S58'], 'B40', 30]);
+});
+
+test('it stops at the 2 best ads and waits for data before that', () => {
+  const [best, second, third] = ftwa();
+  assert.equal(run(6, [best, second], { ...today, hour: 20 }).off.length, 0);
+  assert.equal(run(4, [best, second, { ...third, spend: 14.9 }], { ...today, hour: 20 }).off.length, 0);
+});
+
+test('the raise is only for number 1, only 5 USD and only within the plan', () => {
+  const two = ftwa().slice(0, 2);   // 15 USD dziennie
+  const raise = (extra, ads = two) => run(6, ads, { ...today, ...extra }).raise;
+  assert.deepEqual([raise({}).label, raise({}).to - raise({}).from], ['B40', 5]);
+  assert.equal(raise({ pace: 17 }), null);
+  assert.equal(raise({ pace: null }), null);
+  assert.equal(raise({ pace: 90 }, two.map((x) => ({ ...x, budget: 20 }))), null);
+  assert.equal(raise({ decidedToday: true }), null);
+  assert.equal(raise({ totalSpend: 1000 }), null);
+  const expensive = two.map((x) => ({ ...x, days: x.days.map((d) => ({ ...d, clicks: 10, listens: 5 })) }));
+  assert.equal(raise({}, expensive), null);
+});
+
+test('turning an ad off with a raise never goes below 20 USD a day', () => {
+  const four = ftwa().slice(0, 4).map((x) => ({ ...x, budget: 5 }));
+  const p = run(5, four, { ...today, hour: 20 });
+  assert.deepEqual([p.off.length, p.budgetBefore, p.budgetAfter], [1, 20, 20]);
+  const noMoney = run(5, four, { ...today, hour: 20, pace: 10 });
+  assert.deepEqual([noMoney.off.length, noMoney.raise, noMoney.budgetAfter], [0, null, 20]);
+});
+
+test('broken click tracking proposes nothing', () => {
+  const lost = ftwa().map((x) => ({ ...x, days: x.days.slice(0, 2).concat({ spend: 5, clicks: 0, listens: 0 }) }));
+  [4, 30].forEach((d) => {
+    const p = run(d, lost, { ...today, hour: 20 });
+    assert.deepEqual([p.off.length, p.raise], [0, null]);
+    assert.match(p.why, /Tracking may be broken/);
+  });
+});
+
+test('the box shows the raise and lets Marek untick it', () => {
+  const p = run(4, ftwa(), { ...today, hour: 20 });
+  const ui = { editing: false, picked: new Set(), raise: true, showStay: false, busy: false, message: '', auto: 'Autopilot decides' };
+  const box = html(p, ui), edit = html(p, { ...ui, editing: true });
+  assert.ok(box.includes('Budget from $10.00 to $15.00 a day') && box.includes('Over $10.00 a day') && box.includes('Autopilot decides'));
+  assert.ok(box.includes('daily budget stays $30.00') && box.includes('Last 3 days and today: '));
+  assert.ok(edit.includes('id="agpRaise" checked'));
+  assert.deepEqual([saveLabel(1, true), saveLabel(0, true), saveLabel(2, false), saveLabel(0, false)], ['Turn off 1 ad, raise 1', 'Raise the budget', 'Turn off 2 ads', 'Keep all ads on']);
 });
 
 test('day 3 keeps 20 USD a day', () => {
@@ -161,7 +254,7 @@ test('one decision a day from day 3', () => {
   assert.equal(run(3, ads).off.length, 2);
   const after = run(3, ads, { decidedToday: true });
   assert.equal(after.off.length, 0);
-  assert.equal(after.why, 'You already decided today. The next proposal comes tomorrow.');
+  assert.equal(after.why, "Today's decision is made. The next one comes tomorrow.");
 });
 
 test('from day 4 one or two bad days are not enough', () => {
