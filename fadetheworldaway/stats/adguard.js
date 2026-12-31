@@ -553,14 +553,15 @@
   }
 
   // Dzisiejsze decyzje: zapisy w ad_proposals i zmiany Marka z dziennika. key zmienia sie z kazda nowa.
+  // Worker nie przepuszcza filtra in.(...), dlatego rodzaj zmiany wybieramy tutaj.
   async function loadDecisions() {
     const id = encodeURIComponent(state.campaign.campaign_id), from = new Date(Date.now() - 2 * DAY_MS).toISOString();
     const [saved, manual] = await Promise.all([
       api(`ad_proposals?campaign_id=eq.${id}&created_at=gte.${from}&select=id,kept,created_at,source,turned_off,budgets,result&order=id.asc`),
-      apiPages(`ad_guard_log?created_at=gte.${from}&action=in.(${MANUAL_ACTIONS.join(',')})&select=id,adset_id,created_at&order=id.asc`),
+      apiPages(`ad_guard_log?created_at=gte.${from}&action=neq.error&select=id,adset_id,action,created_at&order=id.asc`),
     ]);
     const isToday = (x) => dayOf(x.created_at) === todayKey(), ids = new Set(state.rows.map((r) => r.adset_id));
-    const today = saved.filter(isToday), changes = manual.filter((x) => isToday(x) && ids.has(x.adset_id));
+    const today = saved.filter(isToday), changes = manual.filter((x) => MANUAL_ACTIONS.includes(x.action) && isToday(x) && ids.has(x.adset_id));
     return { today, changes, key: [todayKey(), today.length, changes.length].join(' ') };
   }
 

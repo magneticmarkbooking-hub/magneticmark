@@ -48,3 +48,11 @@ test('every release panel has the same files and loads them in the right order',
     assert.ok(places.every((x, i) => x > 0 && (!i || x > places[i - 1])), `${slug}: ${places}`);
   });
 });
+
+// worker.js (isSimpleQuery) odrzuca nawiasy w filtrach: takie zapytanie dziala lokalnie, a na stronie daje blad 400
+test('the panel sends no filter with brackets, the site proxy would refuse it', () => {
+  ['adguard.js', 'trend.js', 'cards.js', 's4a.js', 's4a-insights.js', 'stats.js'].forEach((name) => {
+    const code = readFileSync(new URL(`../fadetheworldaway/stats/${name}`, import.meta.url), 'utf8').split('\n').filter((line) => !line.trim().startsWith('//'));
+    code.forEach((line) => assert.ok(!/=(in|or|and|not\.in)\.?\(/.test(line), `${name}: ${line.trim()}`));
+  });
+});
