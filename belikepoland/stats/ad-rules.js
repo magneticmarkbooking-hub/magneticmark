@@ -4,13 +4,15 @@
    Wydzielone z proposals.js 2026-12-31.
    - dzien 1: 0,50 USD bez klikniecia albo klik powyzej 1 USD odpada. Miedzy 0,50 a 1 USD tak, jak Marek robil to
      28 grudnia 2026 (62 decyzje, vault 13.25, lekcja 24): do 0,65 USD zostaje, wyzej odpada, gdy przez 30 minut nie
-     ma nowego klikniecia, a gdy kazdy klik dal odsluch 30 s+, dopiero po 60 minutach. Zostaje co najmniej 40 USD
-     dziennie, bo tyle zostaje w dniu 2. Miniature ocenia Marek,
-   - dzien 2: zostaja najlepsze z rankingu, budzet do polowy dnia 1, najwyzej 40 USD,
+     ma nowego klikniecia, a gdy kazdy klik dal odsluch 30 s+, dopiero po 60 minutach. Tani klik bez odsluchow tez
+     odpada: od 4 klikniec, gdy odsluchow jest najwyzej 25%. Miniature ocenia Marek,
+   - wydatek (Marek 2026-12-31): dzien 1 razem 200 do 300 USD, dzien 2 do 100 USD, dzien 3 do 50 USD, potem tyle,
+     zeby kwota starczyla do konca planu (zwykle okolo 30 USD). Tyle reklam z dolu rankingu odpada, ile trzeba,
    - od dnia 3 odpadaja zawsze najnizsze w rankingu (Marek 2026-12-30), jedna decyzja dziennie:
-     dzien 3 tyle, ile reklam ma klik powyzej 0,30 USD od startu (i najwyzej 40 USD dziennie),
-     od dnia 4 tyle, ile reklam ma 3 dni z rzedu powyzej 0,30 USD, a gdy kazda ma juz 15 USD danych, jedna
-     najnizsza dziennie, az zostana 2 najlepsze (lekcja 20); ranking wtedy z ostatnich 3 pelnych dni,
+     dzien 3 co najmniej tyle, ile reklam ma klik powyzej 0,30 USD od startu,
+     od dnia 4 co najmniej tyle, ile reklam ma 3 dni z rzedu powyzej 0,30 USD, a gdy kazda ma juz 15 USD danych,
+     kolejne najnizsze, az zostana 2 najlepsze (lekcja 20), ale tak, zeby dzienna kwota nie spadla wiecej niz
+     5 USD ponizej planu; ranking wtedy z ostatnich 3 pelnych dni,
    - prawie rowne miejsca na granicy: decyzja dopiero o 20:00, razem z dzisiejszymi liczbami (lekcja 19),
    - budzet w gore dostaje tylko numer 1 w rankingu i tylko 5 USD na raz (Marek 2026-12-31), gdy nie jest za droga
      i gdy pozwala na to plan budzetu,
@@ -22,7 +24,9 @@
    tani klik nic jeszcze nie znaczy. Do okolo 5 USD na reklame kolejnosc mocno sie zmienia (rankSteady). */
 (function (root) {
   const RULES = {
-    day1Click: 0.5, day1Keep: 0.65, day1Max: 1, day1Quiet: 30, day1QuietEqual: 60, clickLimit: 0.3, clickSuper: 0.15, badDays: 3,
+    day1Click: 0.5, day1Keep: 0.65, day1Max: 1, day1Quiet: 30, day1QuietEqual: 60,
+    day1Few: 4, day1FewShare: 0.25, day1FewQuiet: 15, day1Low: 200, day1High: 300, day2Max: 100, day3Max: 50,
+    clickLimit: 0.3, clickSuper: 0.15, badDays: 3,
     recentFromDay: 4, rankMin: 0.01, rankSteady: 5, evenOut: 3, warnTimes: 1.5, clickNormal: 0.2,
     dailyMax: 40, dailyMin: 20, days: 28, totalBudget: 1000, lowEurope: 0.5,
     targetAds: 2, dataMin: 15, trackedMin: 5, nearTie: 5, decideHour: 10, eveningHour: 20, raiseStep: 5, raiseWarn: 10,
@@ -58,26 +62,57 @@
   // Porownanie w pelnych centach, tak jak na ekranie: 0,3005 to dalej 0,30.
   const overLimit = (cost) => cost != null && Math.round(cost * 100) > Math.round(RULES.clickLimit * 100);
 
-  function judgeDay1(ad) {
+  // listensWork: w calej kampanii sa odsluchy; bez nich brak odsluchu przy jednej reklamie nic nie znaczy
+  const judgeDay1 = (listensWork) => (ad) => {
     const cost = clickCost(ad);
     if (cost == null || ad.spend < RULES.day1Click && !ad.clicks) return { off: false, code: 'waiting', reason: 'Too early to judge' };
     if (!ad.clicks) return { off: true, code: 'no_click', reason: `${usd(ad.spend)} spent, no click` };
     if (cost > RULES.day1Max) return { off: true, code: 'over_1', reason: `Click over ${usd(RULES.day1Max)}` };
+    if (listensWork && ad.clicks >= RULES.day1Few && ad.listens <= ad.clicks * RULES.day1FewShare && ad.quiet >= RULES.day1FewQuiet) {
+      return { off: true, code: 'few_listens', reason: `${ad.clicks} clicks, only ${ad.listens} listen${ad.listens === 1 ? '' : 's'}` };
+    }
     if (cost <= RULES.day1Click) return { off: false, code: 'good', reason: `Click at ${usd(RULES.day1Click)} or less` };
     if (cost <= RULES.day1Keep) return { off: false, code: 'close', reason: `Click just over ${usd(RULES.day1Click)}, gets the whole day` };
     // quiet: minuty od ostatniego klikniecia; bez tej liczby nie ma decyzji
     const equal = ad.listens >= ad.clicks, limit = equal ? RULES.day1QuietEqual : RULES.day1Quiet, over = `Click over ${usd(RULES.day1Keep)}`;
     if (!(ad.quiet >= limit)) return { off: false, code: 'watch', reason: `${over}, goes after ${limit} minutes with no new click${equal ? '. Check if the thumbnail fits' : ''}` };
     return { off: true, code: equal ? 'quiet_equal' : 'quiet', reason: `${over}, no new click for ${limit} minutes` };
+  };
+
+  /* Dzien 1 ma wydac 200 do 300 USD. Wydane do teraz plus reszta dzisiejszych budzetow reklam, ktore zostaja:
+     za malo, to wracaja najlepsze z odpadajacych (nigdy reklama bez klikniecia); za duzo, to odpadaja najnizsze,
+     ale dopiero od 200 USD wydanych, gdy ranking cos juz znaczy. */
+  function day1Range(judged, spent) {
+    const list = judged.slice();
+    const atEnd = () => spent + list.filter((x) => !x.off).reduce((s, x) => s + Math.max(0, x.budget - x.today.spend), 0);
+    const change = (ad, fields) => { list[list.indexOf(ad)] = Object.assign({}, ad, fields); };
+    while (atEnd() < RULES.day1Low) {
+      const back = list.filter((x) => x.off && x.code !== 'no_click').sort(bestFirst)[0];
+      if (!back) break;
+      change(back, { off: false, code: 'minimum', reason: `Stays so day 1 spends about ${usd(RULES.day1Low)} (${back.reason})` });
+    }
+    while (spent >= RULES.day1Low && atEnd() > RULES.day1High) {
+      const last = list.filter((x) => !x.off && x.budget > x.today.spend).sort(bestFirst).pop();
+      if (!last) break;
+      change(last, { off: true, code: 'day1_max', reason: `Day 1 would go over ${usd(RULES.day1High)}, lowest in the ranking` });
+    }
+    return list;
+  }
+
+  // Ile razem dziennie moga miec wlaczone reklamy od dnia 2.
+  function dayLimit(day, day1Spend, pace) {
+    if (day === 2) return Math.max(RULES.dailyMin, Math.min(RULES.day2Max, day1Spend / 2));
+    if (day === 3) return RULES.day3Max;
+    return pace == null ? Infinity : Math.max(RULES.dailyMin, Math.min(RULES.dailyMax, pace + RULES.raiseStep / 2));
   }
 
   // Najlepsze reklamy, ktorych budzety mieszcza sie w kwocie; klik do 0,15 USD zostaje zawsze.
-  // Gdy jedna sie nie zmiesci, nizsze od niej tez odpadaja, nawet z mniejszym budzetem.
-  function judgeByBudget(ads, limit) {
+  // Gdy jedna sie nie zmiesci, nizsze od niej tez odpadaja, nawet z mniejszym budzetem. always: tyle najlepszych zostaje zawsze.
+  function judgeByBudget(ads, limit, always = 0) {
     const kept = new Set();
     let budget = 0, full = false;
-    ads.slice().sort(bestFirst).forEach((ad) => {
-      full = full || (!isSuper(ad) && budget + ad.budget > limit + 0.001);
+    ads.slice().sort(bestFirst).forEach((ad, i) => {
+      full = full || (i >= always && !isSuper(ad) && budget + ad.budget > limit + 0.001);
       if (full && !isSuper(ad)) return;
       budget += ad.budget;
       kept.add(ad.adset_id);
@@ -93,19 +128,19 @@
   };
 
   // Ile reklam jest za drogich (isBad), tyle najnizszych z rankingu odpada, nawet gdy za droga stoi wyzej.
-  // narrow: nic nie jest za drogie, ale danych jest dosc, wiec i tak odpada jedna najnizsza.
+  // narrow: danych jest dosc, wiec odpadaja tez kolejne najnizsze, az zostana 2 najlepsze (settle pilnuje kwoty).
   function judgeLowest(ads, isBad, badText, narrow) {
     const open = ads.filter((ad) => !isSuper(ad));
-    const tooExpensive = open.filter(isBad).length;
-    const count = tooExpensive || (narrow && open.length ? 1 : 0);
+    const count = open.filter(isBad).length;
     const lowest = new Set(open.slice().sort((a, b) => bestFirst(b, a)).slice(0, count).map((ad) => ad.adset_id));
     const judge = (ad) => {
-      if (lowest.has(ad.adset_id)) return { off: true, code: tooExpensive ? 'lowest' : 'narrow', reason: 'Lowest in the ranking' + (isBad(ad) ? ', ' + badText : '') };
+      const low = lowest.has(ad.adset_id), stays = isBad(ad) ? `Higher in the ranking, but ${badText}` : 'Higher in the ranking';
+      if (low || narrow && !isSuper(ad) && ad.rank > RULES.targetAds) return { off: true, code: low ? 'lowest' : 'narrow', reason: 'Lowest in the ranking' + (isBad(ad) ? ', ' + badText : ''), stays };
       if (isSuper(ad)) return { off: false, code: 'super', reason: `Click at ${usd(RULES.clickSuper)} or less since start always stays` };
-      return { off: false, code: 'good', reason: isBad(ad) ? `Higher in the ranking, but ${badText}` : 'Higher in the ranking' };
+      return { off: false, code: 'good', reason: stays };
     };
-    const why = tooExpensive ? `${count} of ${ads.length} ads: ${badText}. So the ${count === 1 ? 'lowest ad' : count + ' lowest ads'} in the ranking should go.`
-      : count ? `Every ad has at least ${usd(RULES.dataMin)} of data. One lowest ad a day goes, until the ${RULES.targetAds} best are left.` : '';
+    const why = count ? `${count} of ${ads.length} ads: ${badText}. So the ${count === 1 ? 'lowest ad' : count + ' lowest ads'} in the ranking should go.`
+      : narrow ? `Every ad has at least ${usd(RULES.dataMin)} of data, so the lowest ads go step by step, until the ${RULES.targetAds} best are left.` : '';
     return { judge, why };
   }
 
@@ -151,7 +186,6 @@
   }
 
   // Nie schodzimy ponizej 20 USD dziennie (podwyzka tez sie liczy): z listy do wylaczenia wracaja najlepsze.
-  // Dzien 1: minimum 40 USD i nigdy nie wracaja reklamy bez klikniecia.
   function keepMinimum(judged, pace, minimum = RULES.dailyMin, mayReturn = () => true) {
     const list = judged.slice();
     for (;;) {
@@ -159,8 +193,16 @@
       const budget = sum(list.filter((x) => !x.off), 'budget') + (raise ? RULES.raiseStep : 0);
       const back = list.filter((x) => x.off && mayReturn(x)).sort(bestFirst)[0];
       if (!back || budget >= minimum - 0.001) return { judged: list, raise };
-      list[list.indexOf(back)] = Object.assign({}, back, { off: false, code: 'minimum', reason: `Stays so the campaign keeps ${usd(minimum)} a day (${back.reason})` });
+      list[list.indexOf(back)] = Object.assign({}, back, back.code === 'narrow' ? { off: false, code: 'good', reason: back.stays }
+        : { off: false, code: 'minimum', reason: `Stays so the campaign keeps ${usd(minimum)} a day (${back.reason})` });
     }
+  }
+
+  // Zejscie do 2 najlepszych nie moze zabrac wiecej niz 5 USD z dziennego planu; za drogie odpadaja nawet do 20 USD.
+  function settle(judged, pace) {
+    const goal = pace == null ? sum(judged, 'budget') : pace;
+    const first = keepMinimum(judged, pace, Math.max(RULES.dailyMin, goal - RULES.raiseStep), (x) => x.code === 'narrow');
+    return keepMinimum(first.judged, pace);
   }
 
   // Wczoraj wydatek, a ani jednego klikniecia w zadnej reklamie: zepsuty pomiar, nie zle reklamy.
@@ -188,14 +230,14 @@
     const ads = withRanking(judgedAds.filter((ad) => !tooLittle(ad)).map(period))
       .concat(judgedAds.filter(tooLittle).map((ad) => Object.assign({}, ad, { score: 0, rank: null, places: null })));
     const fresh = liveAds.filter(isNew).map((ad) => Object.assign(period(ad), { score: 0, rank: null, places: null, off: false, code: 'new', reason: 'Too new to judge', warning: '' }));
-    const limit = day === 2 ? Math.max(RULES.dailyMin, Math.min(RULES.dailyMax, day1Spend / 2)) : RULES.dailyMax;
+    const limit = dayLimit(day, day1Spend, pace) - sum(fresh, 'budget');
     const lost = day >= 2 && trackingLost(liveAds);
     let judge, why = '';
     if (lost) {
       judge = () => ({ off: false, code: 'no_tracking', reason: 'Stays on, clicks are not measured' });
       why = 'Ads spent money yesterday, but no click was measured. Tracking may be broken, so nothing is proposed.';
     } else if (ended) judge = judgeAfterEnd;
-    else if (day <= 1) judge = judgeDay1;
+    else if (day <= 1) judge = judgeDay1(sum(liveAds, 'listens') > sum(liveAds, 'clicks') * RULES.day1FewShare);
     else if (day === 2) judge = judgeByBudget(ads, limit);
     else if (decidedToday) {
       judge = () => ({ off: false, code: 'decided', reason: 'Stays on today' });
@@ -207,18 +249,22 @@
       why = lowest.why;
     } else {
       const enoughData = ads.length > RULES.targetAds && ads.every((ad) => sinceStart(ad).spend >= RULES.dataMin);
-      ({ judge, why } = judgeLowest(ads, badStreak, `click over ${usd(RULES.clickLimit)} for ${RULES.badDays} days in a row`, enoughData));
+      const byBudget = judgeByBudget(ads, limit, RULES.targetAds);
+      const lowest = judgeLowest(ads, badStreak, `click over ${usd(RULES.clickLimit)} for ${RULES.badDays} days in a row`, enoughData);
+      judge = (ad) => { const j = lowest.judge(ad), b = byBudget(ad); return b.off && j.code !== 'lowest' ? b : j; };
+      why = lowest.why;
     }
     let judged = ads.map((ad) => Object.assign({}, ad, judge(ad), { warning: priceWarning(ad) })).concat(fresh);
+    let raise = null;
+    if (byRank && !decidedToday && !lost) ({ judged, raise } = settle(judged, pace));
+    else if (day === 2 && !ended && !lost) ({ judged } = keepMinimum(judged, null));
+    else if (day <= 1 && !ended) judged = day1Range(judged, totalSpend);
     const equal = byRank && !evening && almostEqual(judged);
     if (equal) {
+      raise = null;
       judged = judged.map((x) => (x.off ? Object.assign({}, x, { off: false, code: 'wait', reason: `Almost equal to the next ad, decided at ${RULES.eveningHour}:00` }) : x));
       why = `${equal[0].label} and ${equal[1].label} are almost equal, so both get until ${RULES.eveningHour}:00. Today's numbers decide then.`;
     }
-    let raise = null;
-    if (byRank && !equal && !decidedToday && !lost) ({ judged, raise } = keepMinimum(judged, pace));
-    else if (day === 2 && !ended && !lost) ({ judged } = keepMinimum(judged, null));
-    else if (day <= 1 && !ended) ({ judged } = keepMinimum(judged, null, RULES.dailyMax, (x) => x.code !== 'no_click'));
     judged = judged.map((x) => (x.off && kept && kept[x.adset_id] === x.code ? Object.assign({}, x, { off: false, code: 'kept', reason: `You kept it today (${x.reason})` }) : x));
     const off = judged.filter((x) => x.off).sort((a, b) => bestFirst(b, a));
     const stay = judged.filter((x) => !x.off).sort(bestFirst);
