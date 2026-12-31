@@ -21,14 +21,26 @@ test('the ranking puts at the bottom exactly the ads Marek turned off by hand on
   assert.deepEqual(bottom, ads.filter((_, i) => DAY_2[i][3]).map((x) => x.adset_id).sort());
 });
 
-test('spending goes down step by step: day 2 to 100 USD, day 3 to 50, then to the plan', () => {
-  const many = Array.from({ length: 30 }, (_, i) => { const d = full(5, 32 - i / 2, 16 - i / 4); return withDays([d, d, d]); });
-  const after = (campaignDay, extra) => run(campaignDay, many, extra).budgetAfter;
-  assert.equal(after(2, { day1Spend: 260 }), 100);
-  assert.equal(after(2, { day1Spend: 150 }), 75);
-  assert.equal(after(3, { pace: 28 }), 50);
-  assert.equal(after(4, { pace: 28, hour: 20 }), 25);   // plan 28: zejscie do 25, nastepne dni po 5 USD dla numeru 1
-  assert.ok(run(4, many, { pace: 28, hour: 20 }).off.length > 20);
+// kazda reklama: zadane 5 USD, dzis wydane 2, zostaja 3
+const manyAds = (count) => Array.from({ length: count }, (_, i) => { const d = full(5, 32 - i / 2, 16 - i / 4); return withDays([d, d, d], { today: { spend: 2, clicks: 8, listens: 4 } }); });
+
+test('day 2 spends up to 100 USD and day 3 up to 50, counted from the money really spent', () => {
+  const day2 = run(2, manyAds(40), { day1Spend: 260, spentToday: 40 });
+  assert.deepEqual([day2.stay.length, day2.todayEnd], [20, 100]);   // wydane 40 plus 20 razy 3 USD
+  assert.equal(run(2, manyAds(40), { day1Spend: 150, spentToday: 40 }).todayEnd <= 75, true);
+  const day3 = run(3, manyAds(20), { spentToday: 14, pace: 28 });
+  assert.deepEqual([day3.stay.length, day3.todayEnd], [12, 50]);
+});
+
+test('late in the evening enough ads stay for the next day', () => {
+  assert.equal(run(2, manyAds(40), { day1Spend: 260, spentToday: 130, hour: 22 }).budgetAfter, 50);
+  assert.equal(run(3, manyAds(20), { spentToday: 90, pace: 28, hour: 22 }).budgetAfter, 30);
+});
+
+test('from day 4 the daily budgets go down to the plan', () => {
+  const p = run(4, manyAds(30), { pace: 28, hour: 20 });
+  assert.equal(p.budgetAfter, 25);   // plan 28: zejscie do 25, nastepne dni po 5 USD dla numeru 1
+  assert.ok(p.off.length > 20);
 });
 
 test('ranking gives number 1 to the ad with the most listens at the lowest cost', () => {
@@ -84,9 +96,11 @@ test('day 1 spends about 200 USD, but never on an ad without a click', () => {
   assert.equal(run(1, weak.concat(silent), { totalSpend: 210 }).stay.length, 0);
 });
 
-test('day 1 has no upper limit: good ads keep running over 300 USD', () => {
-  const many = Array.from({ length: 30 }, (_, i) => ad(2, 10 + i, 6, { today: { spend: 2, clicks: 10, listens: 6 } }));
-  assert.equal(run(1, many, { totalSpend: 340 }).off.length, 0);
+test('day 1 does not go over 300 USD, counted from the money really spent', () => {
+  const many = Array.from({ length: 30 }, (_, i) => ad(2, 10 + i, 6, { today: { spend: 2, clicks: 10, listens: 6 } }));   // zadane 5, wydane 2, zostaja 3
+  assert.equal(run(1, many, { totalSpend: 195 }).off.length, 0);
+  const p = run(1, many, { totalSpend: 240 });
+  assert.deepEqual([p.off.length, p.off[0].code, p.off[0].rank, p.todayEnd], [10, 'day1_max', 30, 300]);
 });
 
 test('day 1 pauses clicks without listens, unless listens are missing everywhere', () => {

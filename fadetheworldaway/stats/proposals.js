@@ -55,7 +55,8 @@
       .map((ad) => `<p class="agp-alert">⚠ <b>${esc(ad.label)}</b>: ${esc(ad.warning)}</p>`).join('');
     const why = p.why ? `<p class="agp-note">${esc(p.why)}</p>` : '';
     const auto = ui.auto ? `<p class="agp-note agp-auto">${esc(ui.auto)}</p>` : '';
-    const note = why + auto + warnings + (ui.message ? `<p class="agp-note">${esc(ui.message)}</p>` : '');
+    const money = p.ended ? '' : `<p class="agp-note">Spent today: ${usd(p.spentToday)}. With the ads that stay about ${usd(p.todayEnd)} by midnight.</p>`;
+    const note = why + money + auto + warnings + (ui.message ? `<p class="agp-note">${esc(ui.message)}</p>` : '');
     if (ui.editing) {
       return `<section class="agp">${title}${why}${warnings}<p class="agp-note">Tick the ads to turn off. The rest stay on.</p>${legend(p)}
         <ul>${p.off.concat(p.stay).map((ad) => itemHtml(ad, ui, p)).join('')}</ul>${raiseHtml(p.raise, ui)}

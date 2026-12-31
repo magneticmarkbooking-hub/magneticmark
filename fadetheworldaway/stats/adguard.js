@@ -530,7 +530,7 @@
     const day1Spend = totalSpend - state.rows.reduce((s, r) => s + Number(r.spend_today), 0);
     const budget = budgetPlan(), pace = budgetState();
     return window.MM_PROPOSALS.plan({
-      day, hour: hourNow(), ads, totalSpend, day1Spend, pace: pace ? pace.even : null,
+      day, hour: hourNow(), ads, totalSpend, day1Spend, spentToday: totalSpend - day1Spend, pace: pace ? pace.even : null,
       kept: state.keptToday, decidedToday: state.decidedToday, planDays: budget.days, planTotal: budget.total,
     });
   }
