@@ -11,7 +11,7 @@ const plan = (extra = {}) => ({ off: [{}], raise: null, waiting: false, ...extra
 test('the bar says plainly what Autopilot does now', () => {
   assert.equal(statusText({ ...on, on: false }), 'OFF: nothing changes by itself, you approve');
   assert.equal(statusText({ ...on, day: 0 }), 'ON, starts on day 1');
-  assert.equal(statusText({ ...on, day: 1 }), 'ON: pauses ads at $0.50 with no click');
+  assert.equal(statusText({ ...on, day: 1 }), 'ON: pauses ads at $0.50 with no click, or with a click over $0.65 and no new one');
   assert.equal(statusText(on), 'ON: decides once a day, at 10:00, or at 20:00 when two ads are almost equal');
   assert.equal(statusText({ ...on, decided: true }), 'ON: you changed something today, so it decides again tomorrow');
   const done = { turned_off: ['1'], budgets: [{ to: 15 }], result: 'ok' };
@@ -34,7 +34,8 @@ test('the proposal says when Autopilot will do it', () => {
   assert.match(note({}), /at 10:00/);
   assert.match(note({ hour: 12 }), /within 5 minutes/);
   assert.match(note({ hour: 12, plan: plan({ off: [], waiting: true }) }), /at 20:00/);
-  assert.match(note({ day: 1 }), /you approve it/);
+  assert.match(note({ day: 1 }), /within 5 minutes/);
+  assert.equal(note({ day: 1, plan: plan({ off: [] }) }), '');
   ['on', 'plan'].forEach((key) => assert.equal(note({ [key]: null }), ''));
   assert.equal(note({ decided: true }), '');
   assert.equal(note({ plan: plan({ off: [] }) }), '');

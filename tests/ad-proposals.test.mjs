@@ -58,11 +58,22 @@ test('ranking follows the numbers of the chosen period', () => {
 });
 
 test('day 1 follows the click cost lessons', () => {
-  const cases = [[ad(0.3, 0, 0), 'waiting'], [ad(0.62, 0, 0), 'no_click'], [ad(0.9, 2, 0), 'good'], [ad(0.7, 1, 0), 'no_listen'],
-    [ad(1.4, 2, 1), 'fewer_listens'], [ad(0.7, 1, 1), 'check_thumb'], [ad(1.2, 1, 1), 'over_1']];
-  const p = run(1, cases.map(([a]) => a));
+  const q = (quiet) => ({ quiet });
+  const cases = [[ad(0.3, 0, 0), 'waiting'], [ad(0.62, 0, 0), 'no_click'], [ad(0.9, 2, 0, q(90)), 'good'], [ad(1.2, 2, 0, q(90)), 'close'],
+    [ad(0.7, 1, 0, q(29)), 'watch'], [ad(0.7, 1, 0, q(31)), 'quiet'], [ad(1.4, 2, 1, q(45)), 'quiet'], [ad(0.7, 1, 1, q(45)), 'watch'],
+    [ad(0.7, 1, 1, q(61)), 'quiet_equal'], [ad(0.7, 1, 0), 'watch'], [ad(1.2, 1, 1, q(1)), 'over_1']];
+  const good = Array.from({ length: 8 }, () => ad(2, 10, 5, q(5)));
+  const p = run(1, good.concat(cases.map(([a]) => a)));
   assert.deepEqual(cases.map(([a]) => codes(p)[a.adset_id]), cases.map(([, code]) => code));
-  assert.equal(p.off.length, 4);
+  assert.equal(p.off.length, 5);
+});
+
+test('day 1 keeps ads for 40 USD a day, but never one without a click', () => {
+  const weak = Array.from({ length: 10 }, (_, i) => ad(0.7 + i / 100, 1, 0, { quiet: 90 })), silent = ad(0.6, 0, 0);
+  const p = run(1, weak.concat(silent));
+  assert.equal(p.budgetAfter, 40);
+  assert.deepEqual(p.off.filter((x) => x.code === 'no_click').map((x) => x.adset_id), [silent.adset_id]);
+  assert.equal(p.off.length, 3);
 });
 
 test('day 1 ranks an ad from its first cent', () => {
@@ -299,9 +310,10 @@ test('after the plan only clicks at 0.15 USD or less keep running', () => {
 });
 
 test('an ad kept today does not come back for the same reason, but does for a new one', () => {
-  const one = ad(0.7, 1, 0);
-  assert.equal(run(1, [one], { kept: { [one.adset_id]: 'no_listen' } }).off.length, 0);
-  assert.equal(run(1, [{ ...one, spend: 1.2 }], { kept: { [one.adset_id]: 'no_listen' } }).off.length, 1);
+  const one = ad(0.7, 1, 0, { quiet: 40 }), good = Array.from({ length: 8 }, () => ad(2, 10, 5));
+  assert.equal(run(1, good.concat(one)).off.length, 1);
+  assert.equal(run(1, good.concat(one), { kept: { [one.adset_id]: 'quiet' } }).off.length, 0);
+  assert.equal(run(1, good.concat({ ...one, spend: 1.2 }), { kept: { [one.adset_id]: 'quiet' } }).off.length, 1);
 });
 
 test('names are escaped in the box', () => {

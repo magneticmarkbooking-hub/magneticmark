@@ -1,5 +1,5 @@
 /* Autopilot w panelu (Marek 2026-12-31, wczesniej "Guard"): przelacznik i opisy, bez zapytan do bazy.
-   Wlaczony: decyduje sam. Dzien 1 pauzuje reklame po threshold_usd bez klikniecia, od dnia 2 raz dziennie robi to,
+   Wlaczony: decyduje sam. Dzien 1 co 5 minut pauzuje reklamy bez klikniecia i z drogim kliknieciem, od dnia 2 raz dziennie robi to,
    co pokazuje rubryka z propozycjami (ad-rules.js). Wylaczony: nic nie dzieje sie samo, Marek zatwierdza.
    Nowa kampania ma go wlaczonego od dnia 1 (Marek 2026-12-31: "moze ruszyc od dnia 1, na poczatku dziala jak Guard").
    Decyzje wykonuje serwer: funkcja Supabase ad-guard (autopilot.js w jej folderze). */
@@ -9,7 +9,7 @@
   const at = (hour) => `${hour}:00`;
   const TIMES = `at ${at(RULES.decideHour)}, or at ${at(RULES.eveningHour)} when two ads are almost equal`;
 
-  const RULE_TEXT = `Day 1: it pauses ads that reach the limit with no click. From day 2 it decides once a day, ${TIMES}: it turns off the lowest ads in the ranking and can raise the budget of the #1 ad by ${usd(RULES.raiseStep)}.`;
+  const RULE_TEXT = `Day 1: every 5 minutes it pauses ads that reach the limit with no click, and ads with a click over ${usd(RULES.day1Keep)} that get no new click for ${RULES.day1Quiet} minutes (${RULES.day1QuietEqual} when every click was a listen). From day 2 it decides once a day, ${TIMES}: it turns off the lowest ads in the ranking and can raise the budget of the #1 ad by ${usd(RULES.raiseStep)}.`;
 
   // Co Autopilot zrobil dzis (wiersz z ad_proposals), do paska i do rubryki.
   function doneText(done) {
@@ -24,7 +24,7 @@
   function statusText({ on, day, threshold, done, decided }) {
     if (!on) return 'OFF: nothing changes by itself, you approve';
     if (day < 1) return 'ON, starts on day 1';
-    if (day === 1) return `ON: pauses ads at ${usd(threshold)} with no click`;
+    if (day === 1) return `ON: pauses ads at ${usd(threshold)} with no click, or with a click over ${usd(RULES.day1Keep)} and no new one`;
     if (done) return `ON: ${doneText(done)}`;
     if (decided) return 'ON: you changed something today, so it decides again tomorrow';
     return `ON: decides once a day, ${TIMES}`;
@@ -48,7 +48,7 @@
   // Zdanie w rubryce z propozycjami, gdy Autopilot jest wlaczony.
   function proposalNote({ on, day, hour, plan, decided }) {
     if (!on || !plan || day < 1) return '';
-    if (day === 1) return 'On day 1 Autopilot only pauses ads that reach the limit with no click. This list needs your eye for the thumbnail, so you approve it.';
+    if (day === 1) return plan.off.length ? 'Autopilot does this by itself within 5 minutes. Thumbnails that do not fit the genre are still your call.' : '';
     if (decided || (!plan.off.length && !plan.raise && !plan.waiting)) return '';
     const when = plan.waiting ? `at ${at(RULES.eveningHour)}` : hour < RULES.decideHour ? `at ${at(RULES.decideHour)}` : 'within 5 minutes';
     return `Autopilot decides this by itself ${when}. You can still approve or change it before that.`;

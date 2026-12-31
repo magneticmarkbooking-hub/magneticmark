@@ -512,13 +512,15 @@
     if (day < 1 || state.decisionsDay !== today) return null;
     const dates = [];
     for (let n = RECENT_DAYS; n >= 1; n--) dates.push(isoDay(Date.parse(today) - n * DAY_MS));
-    const share = europeShare(window.MM_SESSIONS), totals = window.MM_ADSET_GROUPS || {};
+    const share = europeShare(window.MM_SESSIONS), totals = window.MM_ADSET_GROUPS || {}, lastClick = {};
+    window.MM_SESSIONS.forEach((s) => { if (s.clickAt && !(lastClick[s.adset] > s.clickAt)) lastClick[s.adset] = s.clickAt; });
     const measured = (group) => ({ clicks: group ? group.clicks : 0, listens: group ? group.listens : 0 });
     const ads = live.map((r) => {
       const id = r.adset_id;
       return {
         adset_id: id, label: shortName(r.name), nn: numberOf(r.name), budget: Number(r.daily_budget || 0),
         spend: Number(r.spend_total), clicks: Number(r.clicks_total), listens: measured(totals[id]).listens, europe: share(id),
+        quiet: lastClick[id] ? (Date.now() - Date.parse(lastClick[id])) / 60000 : null,
         today: { spend: Number(r.spend_today), clicks: Number(r.clicks_today), listens: measured(groupsBetween(today, today)[id]).listens },
         days: dates.filter((d) => d >= first).map((d) => Object.assign({ spend: (state.recent[d] || {})[id] || 0 }, measured(groupsBetween(d, d)[id]))),
       };
