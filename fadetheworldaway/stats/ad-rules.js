@@ -14,7 +14,8 @@
      od dnia 4 co najmniej tyle, ile reklam ma 3 dni z rzedu powyzej 0,30 USD, a gdy kazda ma juz 15 USD danych,
      kolejne najnizsze, az zostana 2 najlepsze (lekcja 20), ale tak, zeby dzienna kwota nie spadla wiecej niz
      5 USD ponizej planu; ranking wtedy z ostatnich 3 pelnych dni,
-   - prawie rowne miejsca na granicy: decyzja dopiero o 20:00, razem z dzisiejszymi liczbami (lekcja 19),
+   - niepewna decyzja czeka do 20:00 (lekcje 19 i 26): miejsca na granicy sa prawie rowne w ostatnich 3 pelnych dniach
+     albo robia sie prawie rowne po doliczeniu dzisiaj; o 20:00 decyduja 3 dni razem z dzisiaj,
    - budzet w gore dostaje tylko numer 1 w rankingu i tylko 5 USD na raz (Marek 2026-12-31), gdy nie jest za droga
      i gdy pozwala na to plan budzetu,
    - klik do 0,15 USD od startu zawsze zostaje; budzet nie schodzi ponizej 20 USD dziennie,
@@ -177,11 +178,13 @@
   }
 
   // Granica miedzy najlepsza z odpadajacych a najslabsza z zostajacych jest prawie zadna: czekamy do wieczora.
-  function almostEqual(judged) {
+  // scoreOf: wynik, na ktory patrzymy (3 pelne dni albo 3 dni razem z dzisiaj).
+  function almostEqual(judged, scoreOf = (x) => x.score) {
     const off = judged.filter((x) => x.off), stay = judged.filter((x) => !x.off && x.rank && x.code !== 'super');
     if (!off.length || !stay.length || off.some((x) => x.code !== 'lowest' && x.code !== 'narrow')) return null;
-    const above = stay.slice().sort(bestFirst).pop(), below = off.slice().sort(bestFirst)[0];
-    return above.score - below.score < RULES.nearTie ? [above, below] : null;
+    const byScore = (a, b) => scoreOf(b) - scoreOf(a);
+    const above = stay.slice().sort(byScore).pop(), below = off.slice().sort(byScore)[0];
+    return scoreOf(above) - scoreOf(below) < RULES.nearTie ? [above, below] : null;
   }
 
   /* 5 USD wiecej dla numeru 1, najwyzej do planu budzetu (pace: ile dziennie, zeby kwota starczyla do konca)
@@ -235,8 +238,8 @@
     const recent = !ended && day >= RULES.recentFromDay, byRank = !ended && day >= 3, evening = hour >= RULES.eveningHour;
     const isNew = (ad) => byRank && !ad.days.slice(-RULES.badDays).every((d) => d.spend > 0);
     // od dnia 4 ranking i liczby na liscie z ostatnich 3 pelnych dni (wieczorem razem z dzisiaj), start = liczby od startu
-    const lastDays = (ad) => ad.days.slice(-RULES.badDays).concat(evening ? [ad.today] : []);
-    const period = (ad) => (recent ? Object.assign({}, ad, total(lastDays(ad)), { start: { spend: ad.spend, clicks: ad.clicks, listens: ad.listens } }) : ad);
+    const lastDays = (ad, withToday) => ad.days.slice(-RULES.badDays).concat(withToday ? [ad.today] : []);
+    const period = (ad) => (recent ? Object.assign({}, ad, total(lastDays(ad, evening)), { start: { spend: ad.spend, clicks: ad.clicks, listens: ad.listens } }) : ad);
     // dzien 1: reklama, ktora jeszcze nic nie wydala, nie ma numeru
     const tooLittle = (ad) => day <= 1 && ad.spend < RULES.rankMin;
     const judgedAds = liveAds.filter((ad) => !isNew(ad));
@@ -273,11 +276,13 @@
     if (byRank && !decidedToday && !lost) ({ judged, raise } = settle(judged, pace));
     else if (day === 2 && !ended && !lost) ({ judged } = keepMinimum(judged, null));
     else if (day <= 1 && !ended) judged = day1Range(judged, totalSpend);
-    const equal = byRank && !evening && almostEqual(judged);
+    // rano: czy dzisiejsze liczby nie podwazaja decyzji z 3 pelnych dni (w dniu 3 dzisiaj juz jest w liczbach)
+    const nowScore = recent && !evening ? Object.fromEntries(withRanking(judgedAds.map((ad) => Object.assign({}, ad, total(lastDays(ad, true))))).map((ad) => [ad.adset_id, ad.score])) : null;
+    const equal = byRank && !evening && (almostEqual(judged) || (nowScore && almostEqual(judged, (x) => nowScore[x.adset_id])));
     if (equal) {
       raise = null;
       judged = judged.map((x) => (x.off ? Object.assign({}, x, { off: false, code: 'wait', reason: `Almost equal to the next ad, decided at ${RULES.eveningHour}:00` }) : x));
-      why = `${equal[0].label} and ${equal[1].label} are almost equal, so both get until ${RULES.eveningHour}:00. Today's numbers decide then.`;
+      why = `Not sure yet: ${equal[0].label} and ${equal[1].label} are almost equal${equal[0].score - equal[1].score < RULES.nearTie ? '' : ' with today counted in'}. The decision waits until ${RULES.eveningHour}:00.`;
     }
     judged = judged.map((x) => (x.off && kept && kept[x.adset_id] === x.code ? Object.assign({}, x, { off: false, code: 'kept', reason: `You kept it today (${x.reason})` }) : x));
     const off = judged.filter((x) => x.off).sort((a, b) => bestFirst(b, a));

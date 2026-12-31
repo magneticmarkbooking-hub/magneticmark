@@ -137,7 +137,7 @@ test('day 3 waits until 20:00 when the lowest ads are almost equal, then propose
   const ads = DAY_3.map(([label, s1, c1, l1, s2, c2, l2]) => withDays([full(s1, c1, l1), full(s2, c2, l2)], { label }));
   const morning = run(3, ads, { day1Spend: 193.57, totalSpend: 262.23, hour: 8, pace: 28 });
   assert.deepEqual([morning.off.length, morning.raise, morning.waiting], [0, null, true]);
-  assert.ok(html(morning, { editing: false, picked: new Set(), showStay: true, busy: false, message: '' }).includes('almost equal, so both get until 20:00'));
+  assert.ok(html(morning, { editing: false, picked: new Set(), showStay: true, busy: false, message: '' }).includes('are almost equal. The decision waits until 20:00.'));
   const p = run(3, ads, { day1Spend: 193.57, totalSpend: 262.23, hour: 20 });
   assert.deepEqual(p.off.map((x) => [x.label, x.rank]), [['S40', 8], ['S58', 7]]);
   assert.equal(p.budgetAfter, 30);
@@ -171,10 +171,19 @@ const ftwa = () => FTWA.map(([label, budget, ...numbers]) => {
 const today = { totalSpend: 315, pace: 28, hour: 10 };
 
 test('with enough data the lowest ads go, and number 1 gets 5 USD', () => {
-  const p = run(4, ftwa(), today);
+  const p = run(4, ftwa().map((x) => ({ ...x, today: { spend: 0, clicks: 0, listens: 0 } })), today);
   assert.deepEqual([p.waiting, p.off.map((x) => x.label), p.off.every((x) => x.code === 'narrow')], [false, ['S58', 'S14'], true]);
   assert.deepEqual([p.raise.label, p.raise.from, p.raise.to, p.raise.high], ['B40', 10, 15, true]);
   assert.deepEqual([p.budgetBefore, p.budgetAfter], [30, 25]);
+});
+
+test('a decision that today puts in doubt waits half a day', () => {
+  // 3 pelne dni: S40 wyraznie przed S14, z dzisiaj prawie rowno
+  const morning = run(4, ftwa(), today);
+  assert.deepEqual([morning.waiting, morning.off.length, morning.raise], [true, 0, null]);
+  assert.match(morning.why, /^Not sure yet: S40 and S(14|58) are almost equal with today counted in\. The decision waits until 20:00\.$/);
+  const evening = run(4, ftwa(), { ...today, hour: 20 });
+  assert.deepEqual([evening.waiting, evening.off.length, evening.raise.label], [false, 2, 'B40']);
 });
 
 test('almost equal ads on the border wait for the evening', () => {
