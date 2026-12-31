@@ -6,7 +6,7 @@
      28 grudnia 2026 (62 decyzje, vault 13.25, lekcja 24): do 0,65 USD zostaje, wyzej odpada, gdy przez 30 minut nie
      ma nowego klikniecia, a gdy kazdy klik dal odsluch 30 s+, dopiero po 60 minutach. Tani klik bez odsluchow tez
      odpada: od 4 klikniec, gdy odsluchow jest najwyzej 25%. Miniature ocenia Marek,
-   - wydatek (Marek 2026-12-31): dzien 1 razem 200 do 300 USD, dzien 2 do 100 USD, dzien 3 do 50 USD, potem tyle,
+   - wydatek (Marek 2026-12-31): dzien 1 co najmniej okolo 200 USD, moze byc i ponad 300, dzien 2 do 100 USD, dzien 3 do 50 USD, potem tyle,
      zeby kwota starczyla do konca planu (zwykle okolo 30 USD). Tyle reklam z dolu rankingu odpada, ile trzeba,
    - od dnia 3 odpadaja zawsze najnizsze w rankingu (Marek 2026-12-30), jedna decyzja dziennie:
      dzien 3 co najmniej tyle, ile reklam ma klik powyzej 0,30 USD od startu,
@@ -25,7 +25,7 @@
 (function (root) {
   const RULES = {
     day1Click: 0.5, day1Keep: 0.65, day1Max: 1, day1Quiet: 30, day1QuietEqual: 60,
-    day1Few: 4, day1FewShare: 0.25, day1FewQuiet: 15, day1Low: 200, day1High: 300, day2Max: 100, day3Max: 50,
+    day1Few: 4, day1FewShare: 0.25, day1FewQuiet: 15, day1Low: 200, day2Max: 100, day3Max: 50,
     clickLimit: 0.3, clickSuper: 0.15, badDays: 3,
     recentFromDay: 4, rankMin: 0.01, rankSteady: 5, evenOut: 3, warnTimes: 1.5, clickNormal: 0.2,
     dailyMax: 40, dailyMin: 20, days: 28, totalBudget: 1000, lowEurope: 0.5,
@@ -79,22 +79,16 @@
     return { off: true, code: equal ? 'quiet_equal' : 'quiet', reason: `${over}, no new click for ${limit} minutes` };
   };
 
-  /* Dzien 1 ma wydac 200 do 300 USD. Wydane do teraz plus reszta dzisiejszych budzetow reklam, ktore zostaja:
-     za malo, to wracaja najlepsze z odpadajacych (nigdy reklama bez klikniecia); za duzo, to odpadaja najnizsze,
-     ale dopiero od 200 USD wydanych, gdy ranking cos juz znaczy. */
-  function day1Range(judged, spent) {
+  /* Dzien 1 ma wydac co najmniej okolo 200 USD, bez gornej granicy (Marek 2026-12-31: "moze wiecej tez niz 300").
+     Wydane do teraz plus reszta dzisiejszych budzetow reklam, ktore zostaja: gdy to za malo, wracaja najlepsze
+     z odpadajacych, nigdy reklama bez klikniecia. */
+  function day1Minimum(judged, spent) {
     const list = judged.slice();
     const atEnd = () => spent + list.filter((x) => !x.off).reduce((s, x) => s + Math.max(0, x.budget - x.today.spend), 0);
-    const change = (ad, fields) => { list[list.indexOf(ad)] = Object.assign({}, ad, fields); };
     while (atEnd() < RULES.day1Low) {
       const back = list.filter((x) => x.off && x.code !== 'no_click').sort(bestFirst)[0];
       if (!back) break;
-      change(back, { off: false, code: 'minimum', reason: `Stays so day 1 spends about ${usd(RULES.day1Low)} (${back.reason})` });
-    }
-    while (spent >= RULES.day1Low && atEnd() > RULES.day1High) {
-      const last = list.filter((x) => !x.off && x.budget > x.today.spend).sort(bestFirst).pop();
-      if (!last) break;
-      change(last, { off: true, code: 'day1_max', reason: `Day 1 would go over ${usd(RULES.day1High)}, lowest in the ranking` });
+      list[list.indexOf(back)] = Object.assign({}, back, { off: false, code: 'minimum', reason: `Stays so day 1 spends about ${usd(RULES.day1Low)} (${back.reason})` });
     }
     return list;
   }
@@ -258,7 +252,7 @@
     let raise = null;
     if (byRank && !decidedToday && !lost) ({ judged, raise } = settle(judged, pace));
     else if (day === 2 && !ended && !lost) ({ judged } = keepMinimum(judged, null));
-    else if (day <= 1 && !ended) judged = day1Range(judged, totalSpend);
+    else if (day <= 1 && !ended) judged = day1Minimum(judged, totalSpend);
     const equal = byRank && !evening && almostEqual(judged);
     if (equal) {
       raise = null;

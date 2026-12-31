@@ -9,7 +9,7 @@
   const at = (hour) => `${hour}:00`;
   const TIMES = `at ${at(RULES.decideHour)}, or at ${at(RULES.eveningHour)} when two ads are almost equal`;
 
-  const RULE_TEXT = `Day 1: every 5 minutes it pauses ads that reach the limit with no click, and ads with a click over ${usd(RULES.day1Keep)} that get no new click for ${RULES.day1Quiet} minutes (${RULES.day1QuietEqual} when every click was a listen), or with ${RULES.day1Few} or more clicks and almost no listens. Day 1 spends about $${RULES.day1Low} to $${RULES.day1High}. From day 2 it decides once a day, ${TIMES}: it turns off the lowest ads in the ranking (day 2 down to $${RULES.day2Max} a day, day 3 to $${RULES.day3Max}, then to what lasts until the end of the plan) and can raise the budget of the #1 ad by ${usd(RULES.raiseStep)}.`;
+  const RULE_TEXT = `Day 1: every 5 minutes it pauses ads that reach the limit with no click, and ads with a click over ${usd(RULES.day1Keep)} that get no new click for ${RULES.day1Quiet} minutes (${RULES.day1QuietEqual} when every click was a listen), or with ${RULES.day1Few} or more clicks and almost no listens. Day 1 spends at least about $${RULES.day1Low}. From day 2 it decides once a day, ${TIMES}: it turns off the lowest ads in the ranking (day 2 down to $${RULES.day2Max} a day, day 3 to $${RULES.day3Max}, then to what lasts until the end of the plan) and can raise the budget of the #1 ad by ${usd(RULES.raiseStep)}.`;
 
   // Co Autopilot zrobil dzis (wiersz z ad_proposals), do paska i do rubryki.
   function doneText(done) {

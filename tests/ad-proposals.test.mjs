@@ -84,11 +84,9 @@ test('day 1 spends about 200 USD, but never on an ad without a click', () => {
   assert.equal(run(1, weak.concat(silent), { totalSpend: 210 }).stay.length, 0);
 });
 
-test('day 1 does not go over 300 USD, but only when 200 are already spent', () => {
-  const many = Array.from({ length: 30 }, (_, i) => ad(2, 10 + i, 6, { today: { spend: 2, clicks: 10, listens: 6 } }));   // kazda ma jeszcze 3 USD
-  assert.equal(run(1, many, { totalSpend: 195 }).off.length, 0);
-  const p = run(1, many, { totalSpend: 240 });
-  assert.deepEqual([p.off.length, p.off[0].code, p.off[0].rank], [10, 'day1_max', 30]);
+test('day 1 has no upper limit: good ads keep running over 300 USD', () => {
+  const many = Array.from({ length: 30 }, (_, i) => ad(2, 10 + i, 6, { today: { spend: 2, clicks: 10, listens: 6 } }));
+  assert.equal(run(1, many, { totalSpend: 340 }).off.length, 0);
 });
 
 test('day 1 pauses clicks without listens, unless listens are missing everywhere', () => {
