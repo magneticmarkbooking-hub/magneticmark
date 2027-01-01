@@ -59,7 +59,15 @@
 .pb-bar{display:inline-block;width:30px;height:6px;border-radius:3px;background:rgba(255,255,255,.1);vertical-align:middle;margin-left:8px;overflow:hidden}
 .pb-bar i{display:block;height:100%;background:#1ed760}
 .pb-foot{font-size:12px;color:var(--gray);margin-top:10px;line-height:1.5}
-.pb-scroll{overflow-x:auto}`;
+.pb-songs td small{display:none}
+@media (max-width:1160px){
+.pb-songs thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.pb-songs,.pb-songs tbody{display:block}
+.pb-songs tr{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 14px;padding:14px 0;border-bottom:1px solid rgba(255,255,255,.09)}
+.pb-songs td{display:block;padding:0;border:0;text-align:left;font-size:14px;white-space:normal}
+.pb-songs td small{display:block;color:var(--gray);font-size:12px}
+.pb-songs td:first-child{grid-column:1/-1;color:#fff;font-size:15px;font-weight:600}}
+@media (max-width:560px){.pb-songs tr{grid-template-columns:1fr 1fr}}`;
   const st = document.createElement('style');
   st.textContent = css;
   document.head.appendChild(st);
@@ -458,6 +466,11 @@
     return null;
   }
 
+  // Nazwy kolumn sa tez przy liczbach: na wezszym ekranie wiersz uklada sie w kilka linii zamiast przewijac sie w bok.
+  const COLUMNS = ['Ads ran', 'Ad spend', 'Streams', 'DistroKid paid', 'Earned', 'Return', 'Paid back', '$/month now'];
+  const HINTS = { Earned: 'DistroKid paid + Spotify streams not posted yet' };
+  const cells = (values) => values.map((v, i) => `<td${HINTS[COLUMNS[i]] ? ` title="${HINTS[COLUMNS[i]]}"` : ''}><small>${COLUMNS[i]}</small>${v}</td>`).join('');
+
   function songRow(r, days) {
     const daily = songDaily(r.slug);
     const spend = Number(r.spend_usd || 0), ea = earnedOf(r), earned = ea.total;
@@ -476,8 +489,7 @@
     const pct = ret == null ? '—' : `${num(Math.round(ret * 100))}%<span class="pb-bar"><i style="width:${Math.min(100, ret * 100)}%"></i></span>`;
     const ads = r.ads_from ? `${esc(r.ads_from.slice(2, 7))}–${esc(r.ads_to.slice(2, 7))}` : (r.campaigns > 0 ? 'no data' : '—');
     return `<tr><td title="${r.released ? 'Released ' + esc(r.released) : ''}"><span style="color:${colorOf(r.slug)}">■</span> ${esc(r.title || r.slug)}</td>
-      <td>${ads}</td><td>${usd(spend)}</td><td>${num(r.streams_all)}</td><td>${ea.paid == null ? '—' : usd(ea.paid)}</td><td title="DistroKid paid + Spotify streams not posted yet">${usd(earned)}</td><td>${pct}</td><td>${status}</td>
-      <td>${usd(earn(recent) * 30)}</td></tr>`;
+      ${cells([ads, usd(spend), num(r.streams_all), ea.paid == null ? '—' : usd(ea.paid), usd(earned), pct, status, usd(earn(recent) * 30)])}</tr>`;
   }
 
   function tableHtml(ix) {
@@ -485,7 +497,7 @@
     const noAds = state.releases.filter((r) => !(Number(r.spend_usd) > 0 || r.campaigns > 0));
     const list = state.showAll ? [...withAds, ...noAds] : withAds;
     const more = noAds.length ? `<button type="button" class="pb-more" style="margin-top:10px;padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.15);background:transparent;color:#fff;font:inherit;font-size:13px;cursor:pointer">${state.showAll ? 'Hide songs without ads' : `Show ${noAds.length} songs without ads`}</button>` : '';
-    return `<div class="pb-scroll"><table class="pb-table"><thead><tr><th>Song</th><th>Ads ran</th><th>Ad spend</th><th>Streams</th><th>DistroKid paid</th><th>Earned</th><th>Return</th><th>Paid back</th><th>$/month now</th></tr></thead><tbody>${list.map((r) => songRow(r, ix.days)).join('')}</tbody></table></div>${more}`;
+    return `<table class="pb-table pb-songs"><thead><tr><th>Song</th>${COLUMNS.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${list.map((r) => songRow(r, ix.days)).join('')}</tbody></table>${more}`;
   }
 
   function render() {
@@ -561,7 +573,7 @@
 
   // Podpiete od razu, a nie po pierwszym wczytaniu: inaczej dane pobrane w jego trakcie by przepadly.
   const TABS = ['earnings', 'payouts', 'tax'];
-  document.addEventListener('mm-distrokid-imported', () => { if (TABS.some(MMTabs.wasShown)) load(); });
+  document.addEventListener('mm-distrokid-imported', () => { if (TABS.some(MMTabs.wasLoaded)) load(); });
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.pb-range button[data-r]').forEach((b) => b.addEventListener('click', () => {
       state.range = b.dataset.r;
@@ -571,5 +583,5 @@
   });
 
   // Payouts i Tax biora z tego modelu spodziewane wyplaty, dlatego wczytuje go kazda z trzech zakladek
-  MMTabs.onFirstShow(['earnings', 'payouts', 'tax'], load);   // te same co TABS, test czyta liste stad
+  MMTabs.register(['earnings', 'payouts', 'tax'], load);   // te same co TABS, test czyta liste stad
 })();

@@ -1,0 +1,88 @@
+/* Ruch w allstats (Marek 2027-01-01: "fajne animacje, zeby bylo dopieszczone wszystko").
+   Panel jest otwierany codziennie, wiec: przelaczanie zakladek krotkie (do 220 ms), a rysowanie wykresow i wejscie kart
+   tylko raz na wizyte, przy pierwszym obejrzeniu zakladki (is-first: wykresy, is-fresh: karty; klasy z tabs.js). Liczby nie skacza i nie odliczaja.
+   Klawiatura (by-key) przelacza bez ruchu. Bez ruchu dla osob, ktore maja go wylaczony w systemie (koniec pliku). */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+/* ---------- zakladki ---------- */
+.tab-bar button { position: relative; transition: color 150ms ease; }
+.tab-line {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100px;
+  height: 3px;
+  background: #ffd700;
+  transform-origin: 0 50%;
+  transition: transform 220ms var(--ease-in-out);
+  pointer-events: none;
+}
+.by-key .tab-line { transition: none; }
+[data-tab] { animation: tab-in 180ms var(--ease-out); }
+.by-key ~ [data-tab] { animation: none; }
+@keyframes tab-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* zakladka, ktora wlasnie pobiera dane */
+.tab-bar button::after {
+  content: '';
+  position: absolute;
+  top: 12px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffd700;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+.tab-bar button.is-busy::after { opacity: 1; animation: busy 900ms ease-in-out infinite alternate; }
+@keyframes busy { to { opacity: .25; } }
+
+/* ---------- pierwsze wejscie ---------- */
+/* linie i pola wykresow odslaniaja sie od lewej, czyli tak, jak plynie czas */
+.is-first :is(.pb-chart, .rr-chart, .ef-chart) :is(polyline, polygon) { animation: draw 900ms var(--ease-out) backwards; }
+.is-first :is(.rr-dot, .rr-label, .rr-lead, .ef-dot) { animation: appear 300ms ease 650ms backwards; }
+@keyframes draw { from { clip-path: inset(-10% 100% -10% 0); } to { clip-path: inset(-10% 0 -10% 0); } }
+@keyframes appear { from { opacity: 0; } }
+
+.is-fresh :is(.pb-kpi, .po-card, .tx-card, .release-card-wrap, .al-ad, .rr-names button) { animation: rise 280ms var(--ease-out) backwards; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+.is-fresh :is(.pb-kpi, .po-card, .tx-card, .release-card-wrap, .al-ad, .rr-names button):nth-child(2) { animation-delay: 40ms; }
+.is-fresh :is(.pb-kpi, .po-card, .tx-card, .release-card-wrap, .al-ad, .rr-names button):nth-child(3) { animation-delay: 80ms; }
+.is-fresh :is(.pb-kpi, .po-card, .tx-card, .release-card-wrap, .al-ad, .rr-names button):nth-child(4) { animation-delay: 120ms; }
+.is-fresh :is(.pb-kpi, .po-card, .tx-card, .release-card-wrap, .al-ad, .rr-names button):nth-child(5) { animation-delay: 160ms; }
+.is-fresh :is(.pb-kpi, .po-card, .tx-card, .release-card-wrap, .al-ad, .rr-names button):nth-child(6) { animation-delay: 200ms; }
+.is-fresh :is(.pb-kpi, .po-card, .tx-card, .release-card-wrap, .al-ad, .rr-names button):nth-child(n + 7) { animation-delay: 240ms; }
+.is-first .release-card-wrap .draw { animation-delay: 200ms; }
+
+/* pasek zwrotu rosnie od zera */
+.pb-bar i { transform-origin: 0 50%; }
+.is-first .pb-bar i { animation: grow 600ms var(--ease-out) 250ms backwards; }
+@keyframes grow { from { transform: scaleX(0); } }
+
+/* ---------- czekanie na dane ---------- */
+.ef-wait, .loading { animation: wait 900ms ease-in-out infinite alternate; }
+.loading { display: grid; place-items: center; min-height: 180px; border-radius: 14px; background: rgba(255, 255, 255, .05); font-style: normal; }
+@keyframes wait { from { opacity: .95; } to { opacity: .5; } }
+
+/* ---------- odpowiedz na dotyk i kursor ---------- */
+.rf-btn, .rr-seg button, .rr-names button, .al-more, .pb-range button, .pb-more, .se-filter-btn, .export-csv-btn {
+  transition: transform 140ms var(--ease-out), background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+:is(.rf-btn, .rr-seg button, .rr-names button, .al-more, .pb-range button, .pb-more, .se-filter-btn, .export-csv-btn):active:not(:disabled) { transform: scale(.97); }
+.release-card-wrap { transition: transform 200ms var(--ease-out), border-color 200ms ease, box-shadow 200ms ease; }
+.al-pic img { transition: transform 200ms var(--ease-out); }
+@media (hover: none) { .release-card-wrap:hover { transform: none; } }
+@media (hover: hover) and (pointer: fine) { a.al-pic:hover img { transform: scale(1.04); } }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .tab-line, .release-card-wrap, .al-pic img { transition: none; }
+  [data-tab], .is-fresh :is(.pb-kpi, .po-card, .tx-card, .release-card-wrap, .al-ad, .rr-names button):nth-child(n) { animation: appear 200ms ease; }
+  .is-first :is(.pb-chart, .rr-chart, .ef-chart) :is(polyline, polygon), .is-first .pb-bar i { animation: none; }
+  .release-card-wrap:hover, a.al-pic:hover img { transform: none; }
+  :is(.rf-btn, .rr-seg button, .rr-names button, .al-more, .pb-range button, .pb-more, .se-filter-btn, .export-csv-btn):active:not(:disabled) { transform: none; }
+}

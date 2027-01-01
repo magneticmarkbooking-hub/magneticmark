@@ -227,9 +227,9 @@
     const sel = document.getElementById('taxYear');
     if (sel) sel.addEventListener('change', () => { state.year = +sel.value; document.getElementById('taxBody').innerHTML = '<p class="empty-state">Loading tax estimate…</p>'; load(); });
   });
-  MMTabs.onFirstShow(['tax'], load);
+  MMTabs.register(['tax'], load);
   const forecast = (isMissing) => () => { state.isForecastMissing = isMissing; render(); };
   document.addEventListener('mm-earnings-failed', forecast(true));
   document.addEventListener('mm-earnings-ready', forecast(false));        // spodziewane wyplaty z modelu panelu Earnings
-  document.addEventListener('mm-distrokid-imported', () => { if (MMTabs.wasShown('tax')) load(); });      // nowe wyplaty po Update data albo wgraniu CSV
+  document.addEventListener('mm-distrokid-imported', () => { if (MMTabs.wasLoaded('tax')) load(); });      // nowe wyplaty po Update data albo wgraniu CSV
 })();

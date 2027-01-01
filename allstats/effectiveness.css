@@ -1,0 +1,27 @@
+/* Skutecznosc na kartach wydan (effectiveness.js), zakladka Releases. */
+.release-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.release-heading { grid-column: 1 / -1; font-family: var(--font-display); font-size: 28px; color: #fff; letter-spacing: .5px; }
+.release-note { grid-column: 1 / -1; max-width: 80ch; color: #a59fc4; font-size: 13px; line-height: 1.5; }
+
+.ef-box { min-height: 282px; padding: 14px 16px 16px; border-top: 1px solid var(--card-border); }
+.ef-wait { height: 250px; border-radius: 10px; background: rgba(255, 255, 255, .05); }
+.ef-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.ef-head span { color: #b9b3d6; font-size: 14px; font-weight: 600; }
+.ef-head b { font-family: var(--font-display); font-size: 34px; line-height: 1; color: var(--gold); font-variant-numeric: tabular-nums; }
+.ef-verdict, .ef-none { margin-top: 4px; color: #a59fc4; font-size: 13px; line-height: 1.4; }
+
+.ef-chart { position: relative; margin: 10px 0 12px; }
+.ef-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.ef-line { fill: none; stroke: var(--gold); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ef-dot { fill: var(--gold); stroke: #17082f; stroke-width: 2; }
+.ef-hits { stroke: #b9b3d6; stroke-width: 1.2; stroke-dasharray: 5 4; opacity: .75; }
+.ef-base { stroke: rgba(255, 255, 255, .12); }
+.ef-axis { fill: #a59fc4; font-size: 11px; paint-order: stroke; stroke: #17082f; stroke-width: 3px; }
+.ef-cur { stroke: rgba(255, 255, 255, .5); }
+.ef-hit { touch-action: pan-y; }
+.ef-tip { position: absolute; top: 0; display: none; padding: 4px 9px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 7px; background: #14101f; color: #b9b3d6; font-size: 13px; white-space: nowrap; pointer-events: none; z-index: 2; }
+.ef-tip b { color: #fff; }
+
+.ef-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+.ef-facts dt { color: #a59fc4; font-size: 12px; }
+.ef-facts dd { color: #fff; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }

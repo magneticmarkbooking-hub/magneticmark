@@ -185,8 +185,8 @@
     }
   }
 
-  root.MMTabs.onFirstShow(['race'], load);
-  document.addEventListener('mm-distrokid-imported', () => { if (root.MMTabs.wasShown('race')) load(); });   // po Update data
+  root.MMTabs.register(['race'], load);
+  document.addEventListener('mm-distrokid-imported', () => { if (root.MMTabs.wasLoaded('race')) load(); });   // po Update data
   document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-race]').forEach((b) => b.addEventListener('click', () => {
       const [key, value] = b.dataset.race.split(':');

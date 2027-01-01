@@ -1,5 +1,5 @@
 /* Zakladki allstats (tabs.js). Pasek jest przyklejony u gory, na telefonie przewija sie w bok. */
-[data-tab] { animation: none; scroll-margin-top: 76px; }
+[data-tab] { scroll-margin-top: 76px; }
 [data-tab][hidden] { display: none; }
 #website .email-section { animation: none; }
 
@@ -18,9 +18,8 @@
 .tab-bar::-webkit-scrollbar { display: none; }
 .tab-bar button {
   flex: none;
-  padding: 15px 14px 12px;
+  padding: 15px 14px;
   border: 0;
-  border-bottom: 3px solid transparent;
   background: transparent;
   color: #b9b3d6;
   font: inherit;
@@ -29,7 +28,7 @@
   cursor: pointer;
 }
 .tab-bar button:hover { color: #fff; }
-.tab-bar button[aria-selected="true"] { border-bottom-color: #ffd700; color: #fff; }
+.tab-bar button[aria-selected="true"] { color: #fff; }
 .tab-bar button:focus-visible { outline: 2px solid #ffd700; outline-offset: -3px; border-radius: 6px; }
 
 @media (max-width: 480px) {

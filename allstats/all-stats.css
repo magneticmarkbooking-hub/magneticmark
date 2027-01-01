@@ -54,7 +54,7 @@ body {
 .stats-wrap {
   position: relative;
   z-index: 1;
-  max-width: 980px;
+  max-width: 1180px;
   margin: 0 auto;
   padding: 56px 24px 80px;
 }
@@ -149,83 +149,6 @@ body {
 }
 .release-card:hover .release-card-arrow {
   transform: translateX(3px);
-}
-
-/* ===== MAGNETICSCORE BOX ===== */
-.magnetic-score-box {
-  border-top: 1px solid var(--card-border);
-  padding: 14px 16px 16px;
-}
-
-.magnetic-score-label {
-  font-family: var(--font-display);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--gray);
-  text-transform: uppercase;
-  margin-bottom: 2px;
-}
-.magnetic-score-window {
-  text-transform: none;
-  font-weight: 500;
-  letter-spacing: 0;
-  opacity: 0.7;
-}
-
-.magnetic-score-value {
-  font-family: var(--font-display);
-  font-weight: 900;
-  font-size: 2rem;
-  line-height: 1;
-  color: var(--gold);
-  margin-bottom: 10px;
-}
-
-.magnetic-score-inputs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-
-.ms-input {
-  flex: 1 1 110px;
-  min-width: 90px;
-  background: rgba(255,255,255,0.06);
-  border: 1px solid var(--card-border);
-  border-radius: 4px;
-  padding: 7px 8px;
-  font-size: 0.78rem;
-  color: var(--white);
-  font-family: var(--font-body);
-}
-.ms-input::placeholder { color: var(--gray); opacity: 0.7; }
-.ms-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
-.ms-apply-btn {
-  flex: 0 0 auto;
-  background: var(--gradient);
-  border: none;
-  border-radius: 4px;
-  padding: 7px 14px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--white);
-  cursor: pointer;
-  transition: opacity var(--transition);
-}
-.ms-apply-btn:hover { opacity: 0.85; }
-.ms-apply-btn:disabled { opacity: 0.6; cursor: default; }
-
-.magnetic-score-note {
-  font-size: 0.72rem;
-  color: var(--gray);
-  opacity: 0.8;
-  min-height: 1em;
 }
 
 .empty-state {
