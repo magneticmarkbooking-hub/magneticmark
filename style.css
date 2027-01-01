@@ -220,6 +220,18 @@ a { text-decoration: none; color: inherit; }
   transition: opacity 1.4s ease;
 }
 .hero-video.is-playing { opacity: 1; }
+
+/* Telefon w pionie: osobny film 9:16 na całą szerokość, bez ucinania boków.
+   Jego góra i dół gasną do koloru tła, dlatego zdjęcie pod spodem znika. */
+@media (max-width: 768px) and (orientation: portrait) {
+  .has-tall-video { background: #4c0e7e; }
+  .has-tall-video .hero-img { opacity: 0; transition: opacity 1.4s ease; }
+  .has-tall-video .hero-video {
+    inset: 1.5rem 0 auto;
+    height: auto;
+    aspect-ratio: 9 / 16;
+  }
+}
 .hero-overlay {
   position: absolute;
   inset: 0;
