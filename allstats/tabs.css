@@ -1,0 +1,38 @@
+/* Zakladki allstats (tabs.js). Pasek jest przyklejony u gory, na telefonie przewija sie w bok. */
+[data-tab] { animation: none; scroll-margin-top: 76px; }
+[data-tab][hidden] { display: none; }
+#website .email-section { animation: none; }
+
+.tab-nav {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  margin: 0 -24px 26px;
+  padding: 0 24px;
+  background: #16082f;
+  /* tlo na cala szerokosc okna, bez wychodzenia z ukladu */
+  box-shadow: 0 0 0 100vmax #16082f;
+  clip-path: inset(0 -100vmax);
+}
+.tab-bar { position: relative; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.tab-bar::-webkit-scrollbar { display: none; }
+.tab-bar button {
+  flex: none;
+  padding: 15px 14px 12px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: #b9b3d6;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tab-bar button:hover { color: #fff; }
+.tab-bar button[aria-selected="true"] { border-bottom-color: #ffd700; color: #fff; }
+.tab-bar button:focus-visible { outline: 2px solid #ffd700; outline-offset: -3px; border-radius: 6px; }
+
+@media (max-width: 480px) {
+  .tab-nav { margin-inline: -18px; padding-inline: 6px; }
+  .tab-bar button { padding-inline: 12px; }
+}

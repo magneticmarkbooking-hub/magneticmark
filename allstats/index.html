@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="all-stats.css">
 <link rel="stylesheet" href="campaigns.css">
+<link rel="stylesheet" href="tabs.css">
 </head>
 <body>
 
@@ -20,10 +21,14 @@
       <span class="eyebrow">ALL STATS</span>
     </div>
     <h1>MagneticMark</h1>
-    <p class="subtitle">Pick a release to see its stats</p>
+    <p class="subtitle">Earnings, releases and ads</p>
   </header>
 
-  <section class="pb-section" id="earnings" aria-labelledby="pbTitle">
+  <div id="refreshBox"></div>
+
+  <nav class="tab-nav" aria-label="Sections"><div class="tab-bar" id="tabBar" role="tablist" aria-label="Sections"></div></nav>
+
+  <section class="pb-section" id="earnings" data-tab="Earnings" aria-labelledby="pbTitle" hidden>
     <div class="pb-head">
       <h2 id="pbTitle">Earnings &amp; payback</h2>
       <div class="pb-range">
@@ -33,11 +38,10 @@
       </div>
     </div>
     <p id="dkStatus" class="pb-foot" style="margin:-6px 0 10px"></p>
-    <!-- miejsce zarezerwowane na czas ladowania, zeby rubryka Tax nie uciekala w dol po zaladowaniu wykresow -->
-    <div id="paybackBody" style="min-height:2100px"><p class="empty-state">Loading earnings…</p></div>
+    <div id="paybackBody" style="min-height:420px"><p class="empty-state">Loading earnings…</p></div>
   </section>
 
-  <section class="po-section" id="payouts" aria-labelledby="poTitle">
+  <section class="po-section" id="payouts" data-tab="Payouts" aria-labelledby="poTitle" hidden>
     <div class="po-head">
       <h2 id="poTitle">Payouts</h2>
       <p id="payoutsSum"></p>
@@ -45,7 +49,7 @@
     <div id="payoutsBody"><p class="empty-state">Loading payouts…</p></div>
   </section>
 
-  <section class="tx-section" id="tax" aria-labelledby="taxTitle">
+  <section class="tx-section" id="tax" data-tab="Tax" aria-labelledby="taxTitle" hidden>
     <div class="tx-head">
       <h2 id="taxTitle">Tax</h2>
       <select id="taxYear" aria-label="Tax year"></select>
@@ -53,7 +57,7 @@
     <div id="taxBody"><p class="empty-state">Loading tax estimate…</p></div>
   </section>
 
-  <section class="rr-section" id="race" aria-labelledby="raceTitle">
+  <section class="rr-section" id="race" data-tab="Compare" aria-labelledby="raceTitle" hidden>
     <div class="rr-head">
       <h2 id="raceTitle">Releases compared</h2>
       <div class="rr-tools">
@@ -68,7 +72,7 @@
     <div id="raceBody" style="min-height:420px"><p class="empty-state">Loading releases…</p></div>
   </section>
 
-  <section class="rr-section" id="ad-library" aria-labelledby="adLibraryTitle">
+  <section class="rr-section" id="ad-library" data-tab="Ads" aria-labelledby="adLibraryTitle" hidden>
     <div class="rr-head">
       <h2 id="adLibraryTitle">Ad library</h2>
       <div class="rr-tools">
@@ -81,10 +85,11 @@
     <div id="adLibraryBody" style="min-height:600px"><p class="empty-state">Loading ads…</p></div>
   </section>
 
-  <section id="releaseGrid" class="release-grid" style="scroll-margin-top:20px">
+  <section id="releaseGrid" data-tab="Releases" class="release-grid" hidden>
     <p class="empty-state">Loading releases…</p>
   </section>
 
+  <div id="website" data-tab="Website" hidden>
   <section class="site-events-section">
     <div class="site-events-header">
       <h2>Aktywność na stronie</h2>
@@ -106,10 +111,12 @@
     <p class="email-count" id="emailCount">Loading…</p>
     <div class="email-list" id="emailList"></div>
   </section>
+  </div>
 
 </main>
 
 <script src="/stats-api.js"></script>
+<script src="tabs.js"></script>
 <script src="all-stats.js"></script>
 <script src="earnings-math.js"></script>
 <script src="payback.js"></script>

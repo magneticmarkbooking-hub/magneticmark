@@ -10,7 +10,12 @@
   const DK_POLL_TRIES = 10;        // ile razy sprawdzac, czy raport DistroKid jest gotowy
   const DK_POLL_MS = 15000;
 
-  const css = `.rf-wrap{display:flex;flex-direction:column;gap:8px;margin:14px 0 26px}
+  const css = `.rf-wrap{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px 16px;margin:-14px 0 18px}
+.rf-details{flex:1 1 260px;min-width:0}
+.rf-details summary{padding:10px 0;color:#b9b3d6;font-size:14px;cursor:pointer}
+.rf-details summary:hover{color:#fff}
+.rf-details[open]{flex-basis:100%}
+.rf-details.has-error summary{color:#ff9d8a}
 .rf-btn{align-self:flex-start;padding:9px 18px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:linear-gradient(135deg,#6600ff,#0055ff);color:#fff;font:inherit;font-weight:600;cursor:pointer}
 .rf-btn:disabled{opacity:.55;cursor:default}
 .rf-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
@@ -40,7 +45,8 @@
 
   async function api(path) {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers: { apikey: SUPABASE_ANON_KEY } });
-    return res.ok ? res.json() : [];
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
   }
 
   async function step(id) {
@@ -56,6 +62,23 @@
     el.className = 'rf-step ' + (cls || '');
     el.querySelector('span').textContent = text;
     el.querySelector('.rf-bar i').style.width = Math.round(pct) + '%';
+    summarize();
+  }
+
+  // Jedno zdanie zamiast pieciu kafelkow: co trwa, co sie nie udalo, a gdy wszystko gra, tylko tyle.
+  let lastNews = '';
+  function summarize() {
+    const box = document.querySelector('.rf-details');
+    const names = (cls) => [...box.querySelectorAll(`.rf-step.${cls} b`)].map((b) => b.textContent);
+    const running = names('run'), failed = names('err');
+    const waiting = [...box.querySelectorAll('.rf-step span')].some((s) => /^(never|…)/.test(s.textContent));
+    box.classList.toggle('has-error', failed.length > 0);
+    box.querySelector('summary').textContent = running.length ? `Updating: ${running.join(', ')}…`
+      : failed.length ? `Problem with: ${failed.join(', ')}` : waiting ? 'See when the sources were updated' : 'All sources work, see when they were updated';
+    // otwiera sie raz na nowa sytuacje: kto zamknie szczegoly w trakcie pobierania, ma je zamkniete
+    const news = `${running.length > 0}|${failed.join()}`;
+    if (news !== lastNews && (running.length || failed.length)) box.open = true;
+    lastNews = news;
   }
 
   // Kiedy ostatnio odswiezylo sie kazde zrodlo (tez z automatu).
@@ -79,7 +102,7 @@
 
   async function runDistrokid() {
     // swiezy import: bez zamawiania raportu (DistroKid ksieguje glownie raz w miesiacu, zamowienie i czekanie trwa do 2,5 min)
-    const imp = (await api('distrokid_imports?select=created_at&order=id.desc&limit=1'))[0];
+    const imp = (await api('distrokid_imports?select=created_at&order=id.desc&limit=1').catch(() => []))[0];
     if (imp && Date.now() - new Date(imp.created_at).getTime() < DK_FRESH_H * 3600000) {
       return `up to date, imported ${ago(imp.created_at)}`;
     }
@@ -135,17 +158,15 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
-    const header = document.querySelector('.stats-header');
-    if (!header) return;
-    const wrap = document.createElement('div');
+    const wrap = document.getElementById('refreshBox');
+    if (!wrap) return;
     wrap.className = 'rf-wrap';
-    wrap.innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="rf-btn">Update data</button>
-      <nav aria-label="Sections" style="display:flex;gap:6px;flex-wrap:wrap">${[['earnings', 'Earnings'], ['payouts', 'Payouts'], ['tax', 'Tax'], ['race', 'Compare'], ['ad-library', 'Ads'], ['releaseGrid', 'Releases']].map(([id, l]) =>
-        `<a href="#${id}" style="padding:7px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.18);color:#fff;text-decoration:none;font-size:13px">${l}</a>`).join('')}</nav></div><div class="rf-steps">${STEPS.map((s) =>
-      `<div class="rf-step" data-id="${s.id}"><b>${s.label}</b><span>…</span><div class="rf-bar"><i></i></div></div>`).join('')}</div>`;
-    header.after(wrap);
+    // szczegoly zwiniete, zeby nie zabieraly miejsca nad kazda zakladka; otwieraja sie same przy pobieraniu i przy bledzie
+    wrap.innerHTML = `<button type="button" class="rf-btn">Update data</button>
+      <details class="rf-details"><summary>Checking sources…</summary><div class="rf-steps">${STEPS.map((s) =>
+      `<div class="rf-step" data-id="${s.id}"><b>${s.label}</b><span>…</span><div class="rf-bar"><i></i></div></div>`).join('')}</div></details>`;
     const btn = wrap.querySelector('.rf-btn');
     btn.addEventListener('click', () => { btn.textContent = 'Updating…'; run(btn); });
-    showLast().catch(() => {});
+    showLast().catch((err) => { console.error('refresh', err); document.querySelector('.rf-details summary').textContent = 'Could not check when the sources were updated'; });
   });
 })();

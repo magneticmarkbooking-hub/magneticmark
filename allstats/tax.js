@@ -155,7 +155,7 @@
     if (!el || !state.isLoaded) return;
     fillYears();
     const c = compute(), i = state.inputs;
-    el.innerHTML = `<div class="tx-grid">
+    el.innerHTML = `${state.isForecastMissing ? '<p class="tx-err" role="alert">Expected payouts could not be loaded, so “on the way” is too low. Refresh the page.</p>' : ''}<div class="tx-grid">
       <div class="tx-card"><h3>PIT ${state.year} (estimate)</h3>${pitHtml(c)}</div>
       <div class="tx-card tx-form"><h3>Your numbers (PIT-11 and other)</h3>
         <label>Employment income: revenue − costs − social ZUS (PIT-11, zł)<input type="number" step="0.01" data-k="employment_income" value="${Number(i.employment_income || 0)}"></label>
@@ -203,7 +203,7 @@
   async function load() {
     const el = document.getElementById('taxBody');
     if (!el) return;
-    const year = state.year;
+    const year = state.year, thisLoad = state.lastLoad = (state.lastLoad || 0) + 1;
     state.isLoaded = false;   // pola jednego roku nie moga zapisac sie do drugiego w trakcie wczytywania
     try {
       const [w, inp, rates] = await Promise.all([
@@ -211,13 +211,14 @@
         api(`tax_inputs?year=eq.${year}&select=*`),
         loadRates(year),
       ]);
-      if (year !== state.year) return;   // w miedzyczasie wybrano inny rok
+      if (thisLoad !== state.lastLoad) return;   // w miedzyczasie wybrano inny rok albo przyszly nowsze dane
       state.withdrawals = w;
       state.inputs = inp[0] || { year };
       state.rates = rates;
       state.isLoaded = true;
       render();
     } catch (err) {
+      if (thisLoad !== state.lastLoad) return;
       el.innerHTML = '<p class="empty-state">Could not load tax data. Refresh the page.</p>';
     }
   }
@@ -225,8 +226,10 @@
   document.addEventListener('DOMContentLoaded', () => {
     const sel = document.getElementById('taxYear');
     if (sel) sel.addEventListener('change', () => { state.year = +sel.value; document.getElementById('taxBody').innerHTML = '<p class="empty-state">Loading tax estimate…</p>'; load(); });
-    load();
   });
-  document.addEventListener('mm-earnings-ready', render);        // spodziewane wyplaty z modelu panelu Earnings
-  document.addEventListener('mm-distrokid-imported', load);      // nowe wyplaty po Update data albo wgraniu CSV
+  MMTabs.onFirstShow(['tax'], load);
+  const forecast = (isMissing) => () => { state.isForecastMissing = isMissing; render(); };
+  document.addEventListener('mm-earnings-failed', forecast(true));
+  document.addEventListener('mm-earnings-ready', forecast(false));        // spodziewane wyplaty z modelu panelu Earnings
+  document.addEventListener('mm-distrokid-imported', () => { if (MMTabs.wasShown('tax')) load(); });      // nowe wyplaty po Update data albo wgraniu CSV
 })();

@@ -177,7 +177,7 @@
       const rows = (await Promise.all(songs.map((s) => read(streamsPath(s))))).flat();
       state.list = series(rows, songs, SINCE);
       const first = state.list.length ? [state.list[0].slug] : [];
-      state.picked = [...new Set([...first, ...DEFAULT_PICKS])].filter((s) => state.list.some((l) => l.slug === s)).reduce(toggle, {});
+      if (!Object.keys(state.picked).length) state.picked = [...new Set([...first, ...DEFAULT_PICKS])].filter((s) => state.list.some((l) => l.slug === s)).reduce(toggle, {});
       render();
     } catch (err) {
       console.error('release-race', err);
@@ -185,8 +185,9 @@
     }
   }
 
+  root.MMTabs.onFirstShow(['race'], load);
+  document.addEventListener('mm-distrokid-imported', () => { if (root.MMTabs.wasShown('race')) load(); });   // po Update data
   document.addEventListener('DOMContentLoaded', () => {
-    load();
     document.querySelectorAll('[data-race]').forEach((b) => b.addEventListener('click', () => {
       const [key, value] = b.dataset.race.split(':');
       state[key] = key === 'range' ? Number(value) : value;

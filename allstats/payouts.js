@@ -60,4 +60,8 @@
   }
 
   document.addEventListener('mm-earnings-ready', render);
+  document.addEventListener('mm-earnings-failed', () => {
+    const el = document.getElementById('payoutsBody');
+    if (el && !window.MM_EARNINGS_MODEL) el.innerHTML = '<p class="empty-state">Could not load payouts. Refresh the page.</p>';
+  });
 })();

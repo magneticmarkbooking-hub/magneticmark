@@ -245,8 +245,8 @@ async function onApplyClick(e) {
   }
 }
 
-loadReleases();
-loadEmailSignups();
+MMTabs.onFirstShow(['releaseGrid'], loadReleases);
+MMTabs.onFirstShow(['website'], loadEmailSignups);
 
 
 /* ===========================================================
@@ -426,5 +426,5 @@ document.addEventListener('DOMContentLoaded', () => {
       loadSiteEvents(parseInt(btn.dataset.days, 10));
     });
   });
-  loadSiteEvents(7);
 });
+MMTabs.onFirstShow(['website'], () => loadSiteEvents(7));

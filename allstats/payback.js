@@ -503,9 +503,12 @@
     if (more) more.addEventListener('click', () => { state.showAll = !state.showAll; render(); });
   }
 
+  let lastLoad = 0;
+
   async function load() {
     const el = document.getElementById('paybackBody');
     if (!el) return;
+    const thisLoad = lastLoad += 1;   // starsze wczytanie nie moze nadpisac nowszego (Update data w trakcie pierwszego)
     try {
       const since = addDays(new Date().toISOString().slice(0, 10), -400);
       const [streams, spend, songs, dkSong, dkPost, ytCh, ytSong, dkWithdrawals, dkYt] = await Promise.all([
@@ -519,6 +522,7 @@
         rows(`distrokid_withdrawals?select=withdrawn_on,amount_usd,bank_date&order=withdrawn_on.asc`).catch(() => []),
         rows(`v_dk_yt_month?select=slug,sale_month,kind,earnings&order=slug.asc,sale_month.asc,kind.asc`).catch(() => []),
       ]);
+      if (thisLoad !== lastLoad) return;
       const songDaily = {};
       ytSong.forEach((r) => { (songDaily[r.slug] = songDaily[r.slug] || {})[r.day] = r.views; });
       state.yt = { byDay: Object.fromEntries(ytCh.map((r) => [r.day, r.views])), songDaily };
@@ -547,18 +551,25 @@
       pickTop();
       render();
       document.dispatchEvent(new Event('mm-earnings-ready'));
-      if (load.bound) return;
-      load.bound = true;
-      document.addEventListener('mm-distrokid-imported', load);
-      document.querySelectorAll('.pb-range button[data-r]').forEach((b) => b.addEventListener('click', () => {
-        state.range = b.dataset.r;
-        document.querySelectorAll('.pb-range button[data-r]').forEach((x) => x.classList.toggle('on', x === b));
-        render();
-      }));
     } catch (err) {
+      if (thisLoad !== lastLoad) return;
+      console.error('payback', err);
       el.innerHTML = '<p class="empty-state">Could not load earnings. Refresh the page.</p>';
+      document.dispatchEvent(new Event('mm-earnings-failed'));   // Payouts i Tax tez musza to pokazac, bo Earnings moze byc ukryte
     }
   }
 
-  document.addEventListener('DOMContentLoaded', load);
+  // Podpiete od razu, a nie po pierwszym wczytaniu: inaczej dane pobrane w jego trakcie by przepadly.
+  const TABS = ['earnings', 'payouts', 'tax'];
+  document.addEventListener('mm-distrokid-imported', () => { if (TABS.some(MMTabs.wasShown)) load(); });
+  document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('.pb-range button[data-r]').forEach((b) => b.addEventListener('click', () => {
+      state.range = b.dataset.r;
+      document.querySelectorAll('.pb-range button[data-r]').forEach((x) => x.classList.toggle('on', x === b));
+      if (state.streams.length) render();
+    }));
+  });
+
+  // Payouts i Tax biora z tego modelu spodziewane wyplaty, dlatego wczytuje go kazda z trzech zakladek
+  MMTabs.onFirstShow(['earnings', 'payouts', 'tax'], load);   // te same co TABS, test czyta liste stad
 })();

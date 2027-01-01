@@ -144,5 +144,5 @@
     }
   }
 
-  document.addEventListener('DOMContentLoaded', load);
+  root.MMTabs.onFirstShow(['ad-library'], load);
 })(typeof window === 'undefined' ? globalThis : window);
