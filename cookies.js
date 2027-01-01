@@ -5,7 +5,7 @@
    Co ten plik robi:
 
    1. Blokuje Meta Pixel do czasu wyrażenia zgody.
-   2. Pokazuje baner przy pierwszej wizycie.
+   2. Pokazuje napis „Używamy cookies” przy pierwszej wizycie.
    3. Trzyma pływającą ikonę (obok strzałki "do góry"), która
       otwiera panel ustawień — żeby zgodę dało się wycofać
       równie łatwo, jak się ją wyraziło.
@@ -41,19 +41,7 @@
   /* ---------- Teksty ---------- */
 
   var T = {
-    bannerTitle: {
-      pl: 'Pliki cookie',
-      en: 'Cookies',
-      de: 'Cookies'
-    },
-    bannerText: {
-      pl: 'Strona używa plików cookie niezbędnych do jej działania. Za Twoją zgodą korzysta też z cookie marketingowych Meta, żeby mierzyć skuteczność reklam. Zgody nie musisz wyrażać — strona działa tak samo.',
-      en: 'This site uses cookies necessary for it to work. With your consent it also uses Meta marketing cookies to measure advertising performance. Consent is not required — the site works the same either way.',
-      de: 'Diese Seite verwendet für den Betrieb notwendige Cookies. Mit Ihrer Einwilligung nutzt sie zusätzlich Marketing-Cookies von Meta zur Messung der Werbewirkung. Die Einwilligung ist freiwillig — die Seite funktioniert in jedem Fall gleich.'
-    },
-    acceptAll:  { pl: 'Akceptuję wszystkie', en: 'Accept all',        de: 'Alle akzeptieren' },
-    rejectAll:  { pl: 'Tylko niezbędne',     en: 'Necessary only',    de: 'Nur notwendige' },
-    settings:   { pl: 'Ustawienia',          en: 'Settings',          de: 'Einstellungen' },
+    note:       { pl: 'Używamy cookies',      en: 'We use cookies',    de: 'Wir verwenden Cookies' },
     save:       { pl: 'Zapisz wybór',        en: 'Save choice',       de: 'Auswahl speichern' },
     close:      { pl: 'Zamknij',             en: 'Close',             de: 'Schließen' },
     openLabel:  { pl: 'Ustawienia prywatności i cookies', en: 'Privacy and cookie settings', de: 'Datenschutz- und Cookie-Einstellungen' },
@@ -85,6 +73,11 @@
       en: 'Details in the Privacy Policy.',
       de: 'Einzelheiten in der Datenschutzerklärung.'
     },
+    videoCredits: {
+      pl: 'Fajerwerki w filmie w tle (CC BY, zmontowane i przebarwione):',
+      en: 'Fireworks in the background video (CC BY, edited and recolored):',
+      de: 'Feuerwerk im Hintergrundvideo (CC BY, geschnitten und umgefärbt):'
+    },
     policyLink: { pl: 'Polityka prywatności', en: 'Privacy Policy', de: 'Datenschutzerklärung' },
     statusOn:  { pl: 'Marketing: włączony',  en: 'Marketing: on',  de: 'Marketing: aktiv' },
     statusOff: { pl: 'Marketing: wyłączony', en: 'Marketing: off', de: 'Marketing: inaktiv' }
@@ -97,6 +90,18 @@
     } catch (e) {}
     return 'pl';
   }
+
+  var NOTE_DELAY_MS = 1000;
+  var NOTE_DELAY_MOBILE_MS = 8000;
+  var NOTE_SCROLL_PX = 120;
+  var NOTE_VISIBLE_MS = 3000;
+  var NOTE_SLIDE_MS = 600;
+
+  var VIDEO_CREDITS = [
+    { name: 'Medusa Festival 2026, Opening Ceremony Day 3', url: 'https://www.youtube.com/watch?v=W3mfIJMmkko' },
+    { name: 'Q-dance, Q-BASE 2017 Aftermovie', url: 'https://www.youtube.com/watch?v=XUsmOT2eCtY' },
+    { name: 'CC BY', url: 'https://creativecommons.org/licenses/by/4.0/' }
+  ];
 
   /* Tworzy element z atrybutami data-pl/en/de, żeby przełącznik
      języka ze script.js tłumaczył go razem z resztą strony. */
@@ -200,52 +205,43 @@
 
   /* ---------- Budowa interfejsu ---------- */
 
-  var banner, modal, statusLabel, marketingInput;
+  var note, modal, statusLabel, marketingInput;
 
-  function buildBanner() {
-    banner = document.createElement('div');
-    banner.className = 'mm-cc-banner';
-    banner.setAttribute('role', 'dialog');
-    banner.setAttribute('aria-live', 'polite');
-
-    var box = document.createElement('div');
-    box.className = 'mm-cc-banner-inner';
-
-    var txt = document.createElement('div');
-    txt.className = 'mm-cc-banner-text';
-    txt.appendChild(t('h2', 'bannerTitle', 'mm-cc-h'));
-    txt.appendChild(t('p', 'bannerText'));
-    box.appendChild(txt);
-
-    var row = document.createElement('div');
-    row.className = 'mm-cc-banner-actions';
-
-    /* Kolejność i waga przycisków: "Tylko niezbędne" wygląda
-       dokładnie tak samo jak "Akceptuję wszystkie". Odmowa musi
-       być równie łatwa jak zgoda — inaczej zgoda nie jest
-       dobrowolna w rozumieniu RODO. */
-    var bAccept = t('button', 'acceptAll', 'mm-cc-btn mm-cc-btn-primary');
-    var bReject = t('button', 'rejectAll', 'mm-cc-btn mm-cc-btn-primary');
-    var bSet    = t('button', 'settings',  'mm-cc-btn mm-cc-btn-ghost');
-
-    bAccept.addEventListener('click', function () { apply(writeConsent(true));  hideBanner(); });
-    bReject.addEventListener('click', function () { apply(writeConsent(false)); hideBanner(); });
-    bSet.addEventListener('click', function () { hideBanner(); openModal(); });
-
-    row.appendChild(bAccept);
-    row.appendChild(bReject);
-    row.appendChild(bSet);
-    box.appendChild(row);
-
-    banner.appendChild(box);
-    document.body.appendChild(banner);
-    requestAnimationFrame(function () { banner.classList.add('visible'); });
+  /* Paseczek „Używamy cookies” wyjeżdża z ikonki ciasteczka i po chwili się chowa.
+     Szczegóły i wybór są w panelu po kliknięciu w niego albo w ikonkę.
+     Bez wyboru marketing zostaje wyłączony, więc nic nie trzeba wymuszać. */
+  function showNote() {
+    if (note || readConsent()) return;
+    note = t('button', 'note', 'mm-cc-note');
+    note.type = 'button';
+    note.addEventListener('click', function () { hideNote(); openModal(); });
+    document.body.appendChild(note);
+    /* dwie klatki, żeby przeglądarka najpierw narysowała paseczek schowany */
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () { if (note) note.classList.add('visible'); });
+    });
+    setTimeout(hideNote, NOTE_VISIBLE_MS);
   }
 
-  function hideBanner() {
-    if (!banner) return;
-    banner.classList.remove('visible');
-    setTimeout(function () { if (banner && banner.parentNode) banner.parentNode.removeChild(banner); banner = null; }, 300);
+  function hideNote() {
+    if (!note) return;
+    var old = note;
+    note = null;
+    old.classList.remove('visible');
+    setTimeout(function () { old.remove(); }, NOTE_SLIDE_MS);
+  }
+
+  /* Na telefonie róg ekranu zajmują przyciski hero, więc napis czeka na przewinięcie albo chwilę. */
+  function showNoteLater() {
+    if (!window.matchMedia('(max-width: 768px)').matches) { setTimeout(showNote, NOTE_DELAY_MS); return; }
+    var timer = setTimeout(show, NOTE_DELAY_MOBILE_MS);
+    function show() {
+      clearTimeout(timer);
+      window.removeEventListener('scroll', onScroll);
+      showNote();
+    }
+    function onScroll() { if (window.scrollY > NOTE_SCROLL_PX) show(); }
+    window.addEventListener('scroll', onScroll, { passive: true });
   }
 
   function buildModal() {
@@ -300,6 +296,18 @@
     link.href = '/polityka-prywatnosci.html';
     pMore.appendChild(link);
     foot.appendChild(pMore);
+
+    /* Autorzy ujęć z filmu w tle (wymóg licencji CC BY) */
+    var pVideo = document.createElement('p'); pVideo.className = 'mm-cc-small';
+    pVideo.appendChild(t('span', 'videoCredits'));
+    VIDEO_CREDITS.forEach(function (credit, i) {
+      var a = document.createElement('a');
+      a.href = credit.url; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = credit.name;
+      pVideo.appendChild(document.createTextNode(i ? ', ' : ' '));
+      pVideo.appendChild(a);
+    });
+    foot.appendChild(pVideo);
     panel.appendChild(foot);
 
     var row = document.createElement('div'); row.className = 'mm-cc-panel-actions';
@@ -378,7 +386,7 @@
     if (saved) {
       apply(saved);        // wybór już jest — respektujemy go po cichu
     } else {
-      buildBanner();       // pierwsza wizyta albo nowa wersja zgody
+      showNoteLater();     // pierwsza wizyta albo nowa wersja zgody
     }
   }
 
